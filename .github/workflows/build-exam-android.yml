@@ -54,7 +54,7 @@ jobs:
                               candidates.append((z, prefix))
               except (zipfile.BadZipFile, OSError) as e:
                   print('Skipping unreadable archive:', e)
-          exact = [c for c in candidates if c[0].name == 'qawaemi-flutter-v10.zip']
+          exact = [c for c in candidates if c[0].name == 'qawaemi-flutter-v10.0.1.zip']
           if exact:
               candidates = exact
           elif len(candidates) > 1:
@@ -99,7 +99,9 @@ jobs:
         run: bash tool/prepare_android.sh
       - name: Resolve dependencies
         working-directory: ${{ steps.source.outputs.root }}
-        run: flutter pub get
+        run: |
+          flutter pub get
+          flutter pub deps --style=compact
       - name: Static analysis
         working-directory: ${{ steps.source.outputs.root }}
         run: flutter analyze --no-fatal-infos
@@ -112,7 +114,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: qawaemi-v10-android-apk
+          name: qawaemi-v10.0.1-android-apk
           path: ${{ steps.source.outputs.root }}/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
