@@ -1,0 +1,32 @@
+name: exam_lists
+description: Native Arabic school examination lists
+publish_to: 'none'
+version: 12.0.0+13
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  sqflite: ^2.4.1
+  path_provider: ^2.1.5
+  pdf: ^3.11.3
+  printing: ^5.14.2
+  share_plus: ^10.1.4
+  # image 4.11.0 calls decodeLazy, which archive 4.0.9 lacks.
+  # Pin the last compatible PNG decoder for the existing PDF dependency range.
+  archive: 4.0.9
+  image: 4.10.2
+  file_picker: ^8.3.7
+  xml: ^6.5.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/templates.json
+    - assets/logo.png
+    - assets/app_icon.png
+    - assets/paper_themes/
