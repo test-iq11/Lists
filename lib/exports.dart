@@ -30,9 +30,9 @@ Uint8List _compressSheet((int, int, Uint8List) pixels) => img.encodeJpg(
         numChannels: 4),
     quality: 95);
 
-Future<pw.MemoryImage> _renderSheet(
-    PaperPage page, ui.Image logo, ui.Image? stamp) async {
-  const scale = 150 / 96;
+Future<ui.Image> _paintSheet(
+    PaperPage page, ui.Image logo, ui.Image? stamp, double dpi) async {
+  final scale = dpi / 96;
   final size = paperSize(page.v);
   final width = (size.width * scale).round(),
       height = (size.height * scale).round();
@@ -41,12 +41,17 @@ Future<pw.MemoryImage> _renderSheet(
     ..scale(width / size.width, height / size.height);
   PaperPainter(page, logo, stamp: stamp).paint(canvas, size);
   final picture = recorder.endRecording();
-  final ui.Image image;
   try {
-    image = await picture.toImage(width, height);
+    return await picture.toImage(width, height);
   } finally {
     picture.dispose();
   }
+}
+
+Future<pw.MemoryImage> _renderSheet(
+    PaperPage page, ui.Image logo, ui.Image? stamp) async {
+  final image = await _paintSheet(page, logo, stamp, 150);
+  final width = image.width, height = image.height;
   final ByteData? data;
   try {
     data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
@@ -103,6 +108,66 @@ Uint8List pack(Map<String, String> files) {
     a.addFile(ArchiveFile(e.key, b.length, b));
   }
   return Uint8List.fromList(ZipEncoder().encode(a));
+}
+
+/// Places the shared, lossless raster of each sheet at its physical page coordinates.
+Future<Uint8List> makeVisualDocx(
+    List<PaperPage> pages, ui.Image logo, void Function(int, int) progress,
+    {ui.Image? stamp}) async {
+  final archive = Archive();
+  void add(String name, List<int> bytes) =>
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+  void markup(String name, String value) =>
+      add(name, utf8.encode('$xml$value'));
+  int emu(double points) => (points * 12700).round();
+  int twips(double points) => (points * 20).round();
+
+  final body = StringBuffer();
+  final media = StringBuffer('<Relationships xmlns="$rel">');
+  for (final (index, page) in pages.indexed) {
+    final number = index + 1;
+    final image = await _paintSheet(page, logo, stamp, 192);
+    final ByteData? png;
+    try {
+      png = await image.toByteData(format: ui.ImageByteFormat.png);
+    } finally {
+      image.dispose();
+    }
+    if (png == null) throw StateError('تعذّر تجهيز صورة الورقة');
+    add('word/media/page-$number.png',
+        png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
+    media.write(
+        '<Relationship Id="sheet$number" Type="$officeRel/image" Target="media/page-$number.png"/>');
+    final format = pdfFormat(page.v);
+    final width = emu(format.availableWidth),
+        height = emu(format.availableHeight);
+    body.write(
+        '''<w:p><w:pPr>${index == 0 ? '' : '<w:pageBreakBefore/>'}<w:spacing w:before="0" w:after="0" w:line="1" w:lineRule="exact"/></w:pPr><w:r><w:drawing>
+<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">
+<wp:simplePos x="0" y="0"/>
+<wp:positionH relativeFrom="page"><wp:posOffset>${emu(format.marginLeft)}</wp:posOffset></wp:positionH>
+<wp:positionV relativeFrom="page"><wp:posOffset>${emu(format.marginTop)}</wp:posOffset></wp:positionV>
+<wp:extent cx="$width" cy="$height"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>
+<wp:docPr id="$number" name="Sheet $number"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>
+<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>
+<pic:nvPicPr><pic:cNvPr id="$number" name="page-$number.png"/><pic:cNvPicPr/></pic:nvPicPr>
+<pic:blipFill><a:blip r:embed="sheet$number"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$width" cy="$height"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>''');
+    progress(number, pages.length);
+  }
+  final format = pdfFormat(pages.first.v);
+  final landscape = pages.first.v['orientation'] == 'landscape';
+  body.write(
+      '<w:sectPr><w:pgSz w:w="${twips(format.width)}" w:h="${twips(format.height)}"${landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>');
+  markup('[Content_Types].xml',
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  markup('_rels/.rels',
+      '<Relationships xmlns="$rel"><Relationship Id="rId1" Type="$officeRel/officeDocument" Target="word/document.xml"/></Relationships>');
+  markup('word/_rels/document.xml.rels', '$media</Relationships>');
+  markup('word/document.xml',
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="$officeRel" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>$body</w:body></w:document>');
+  return Uint8List.fromList(ZipEncoder().encode(archive));
 }
 
 String p(String s, {bool bold = false}) =>

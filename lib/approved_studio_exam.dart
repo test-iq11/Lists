@@ -113,9 +113,9 @@ class _ExamFileScreenState extends State<_ExamFileScreen> {
 
   Future<void> chooseLists() async {
     final checked = Set<String>.of(selected);
-    final picked = await showDialog<Set<String>>(
-        context: context,
-        builder: (dialog) => AlertDialog(
+    final picked = await _showStudioDialog<Set<String>>(
+        context,
+        (dialog) => _StudioDialog(
               title: const Text('اختر القوائم'),
               content: SizedBox(
                   width: 430,
@@ -180,9 +180,9 @@ class _ExamFileScreenState extends State<_ExamFileScreen> {
   }
 
   Future<void> restore() async {
-    final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
+    final confirmed = await _showStudioDialog<bool>(
+        context,
+        (dialog) => _StudioDialog(
               title: const Text('استعادة نسخة احتياطية؟'),
               content: const Text(
                   'ستُستبدل بيانات القوائم ببيانات الملف الذي تختاره.'),
@@ -254,10 +254,9 @@ class _ExamFileScreenState extends State<_ExamFileScreen> {
                                 field(key, label)
                             ]),
                             section('تطبيق البيانات على القوائم', [
-                              DropdownButtonFormField<_ExamScope>(
+                              _StudioDropdown<_ExamScope>(
                                 key: const ValueKey('exam-scope'),
                                 initialValue: scope,
-                                isExpanded: true,
                                 decoration: const InputDecoration(
                                     labelText: 'نطاق التطبيق'),
                                 items: [

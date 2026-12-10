@@ -133,6 +133,7 @@ class PaperDesignGallery extends StatefulWidget {
     required this.logo,
     required this.current,
     this.approvedColors = false,
+    this.allowApplyAll = true,
   });
 
   final Template template;
@@ -140,6 +141,7 @@ class PaperDesignGallery extends StatefulWidget {
   final ui.Image logo;
   final String current;
   final bool approvedColors;
+  final bool allowApplyAll;
 
   @override
   State<PaperDesignGallery> createState() => _PaperDesignGalleryState();
@@ -211,16 +213,17 @@ class _PaperDesignGalleryState extends State<PaperDesignGallery> {
                                   onSelect: (index) =>
                                       setState(() => group = index),
                                 ),
-                                SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text('تطبيق على جميع القوائم',
-                                      style: TextStyle(fontSize: 13)),
-                                  dense: true,
-                                  value: allLists,
-                                  activeThumbColor: accent,
-                                  onChanged: (value) =>
-                                      setState(() => allLists = value),
-                                ),
+                                if (widget.allowApplyAll)
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text('تطبيق على جميع القوائم',
+                                        style: TextStyle(fontSize: 13)),
+                                    dense: true,
+                                    value: allLists,
+                                    activeThumbColor: accent,
+                                    onChanged: (value) =>
+                                        setState(() => allLists = value),
+                                  ),
                               ],
                             ),
                           ),

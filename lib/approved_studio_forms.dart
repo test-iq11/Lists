@@ -1,25 +1,23 @@
 part of 'approved_studio.dart';
 
 class _ColumnTitle {
-  _ColumnTitle(this.text);
+  _ColumnTitle(this.text, [this.settings = const {}]);
   String text;
+  final Map<String, dynamic> settings;
 }
 
 enum _ListCommand { open, create, delete }
 
 extension ApprovedStudioForms on _ApprovedStudioState {
-  Future<T?> studioDialog<T>({required WidgetBuilder builder}) => showDialog<T>(
-        context: context,
-        builder: (_) =>
-            Theme(data: _approvedTheme, child: Builder(builder: builder)),
-      );
+  Future<T?> studioDialog<T>({required WidgetBuilder builder}) =>
+      _showStudioDialog<T>(context, builder);
 
   Future<int?> askNumber(
       String title, String label, int initial, int min, int max) async {
     final form = GlobalKey<FormState>();
     var value = initial;
     return studioDialog<int>(
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => _StudioDialog(
               title: Text(title),
               content: Form(
                   key: form,
@@ -63,7 +61,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
     final form = GlobalKey<FormState>();
     final values = margins.toJson();
     final saved = await studioDialog<bool>(
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => _StudioDialog(
               title: const Text('هوامش الطباعة بالملّيمتر'),
               content: Form(
                   key: form,
@@ -141,7 +139,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
     final form = GlobalKey<FormState>();
     var count = 1, position = total;
     final add = await studioDialog<bool>(
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => _StudioDialog(
               title: const Text('إضافة صفوف'),
               content: Form(
                   key: form,
@@ -164,9 +162,8 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                       },
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<int>(
+                    _StudioDropdown<int>(
                       initialValue: total,
-                      isExpanded: true,
                       decoration: const InputDecoration(
                           labelText: 'مكان الصفوف الجديدة'),
                       items: [
@@ -210,7 +207,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
     final form = GlobalKey<FormState>();
     var name = '', at = columns.length;
     final add = await studioDialog<bool>(
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => _StudioDialog(
               title: const Text('إضافة عمود'),
               content: Form(
                   key: form,
@@ -225,9 +222,8 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                         return name.isEmpty ? 'أدخل اسم العمود' : null;
                       },
                     ),
-                    DropdownButtonFormField<int>(
+                    _StudioDropdown<int>(
                       initialValue: at,
-                      isExpanded: true,
                       decoration:
                           const InputDecoration(labelText: 'مكان العمود'),
                       items: [
@@ -277,7 +273,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
           ],
           rows: [
             for (var row = page.start;
-                row < math.min(page.end, list.rows.length);
+                row < math.min(page.end, list.editableRowCount);
                 row++)
               DataRow(
                 cells: [
@@ -293,10 +289,10 @@ extension ApprovedStudioForms on _ApprovedStudioState {
   }
 
   Future<void> editCell(StudioList list, int row, int col) async {
-    if (row >= list.rows.length) return;
+    if (row >= list.editableRowCount) return;
     var value = list.cellValue(row, col);
     final result = await studioDialog<bool>(
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => _StudioDialog(
               title:
                   Text('${list.columns[col]['label']} · الصف ${ar(row + 1)}'),
               content: TextFormField(
@@ -338,7 +334,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
     };
     var chosenGrade = list?.grade ?? grade;
     var total = list?.rows.length ?? 29;
-    const maxColumns = 40;
+    const maxColumns = studioMaxColumns;
     final titles = [
       for (final title in [
         'ت',
@@ -350,6 +346,33 @@ extension ApprovedStudioForms on _ApprovedStudioState {
         _ColumnTitle(title)
     ];
     var columnCount = titles.length;
+    var columnsRevision = 0;
+    List<Map<String, dynamic>> selectedColumns() {
+      final selected = titles.take(columnCount).toList();
+      final name = selected.indexWhere((item) => item.text.contains('اسم'), 1);
+      final code =
+          selected.indexWhere((item) => item.text.trim() == 'رقم القيد', 1);
+      return [
+        for (final (index, item) in selected.indexed)
+          {
+            'key': index == 0
+                ? 'sequence'
+                : index == name
+                    ? 'name'
+                    : index == code
+                        ? 'code'
+                        : _newColumnKey(),
+            'width': index == 0
+                ? 6
+                : index == name
+                    ? 30
+                    : 14,
+            ...item.settings,
+            'label': item.text.trim(),
+          }
+      ];
+    }
+
     final primary = list?.isPrimary ?? false;
     String? after;
     final flags = {
@@ -358,7 +381,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
     };
     final accepted = await studioDialog<bool>(
         builder: (dialog) => StatefulBuilder(
-            builder: (context, refresh) => AlertDialog(
+            builder: (context, refresh) => _StudioDialog(
                   title: Text(creating ? 'إضافة قائمة' : 'إعدادات القائمة'),
                   content: SizedBox(
                       width: 420,
@@ -381,9 +404,8 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                                             : null,
                                   ),
                                   const SizedBox(height: 9),
-                                  DropdownButtonFormField<String>(
+                                  _StudioDropdown<String>(
                                     initialValue: chosenGrade,
-                                    isExpanded: true,
                                     decoration: const InputDecoration(
                                         labelText: 'الصف'),
                                     items: [
@@ -425,10 +447,9 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                                   ),
                                   const SizedBox(height: 9),
                                   if (creating) ...[
-                                    DropdownButtonFormField<String>(
+                                    _StudioDropdown<String>(
                                       key: ValueKey(chosenGrade),
                                       initialValue: after ?? '',
-                                      isExpanded: true,
                                       decoration: const InputDecoration(
                                           labelText: 'مكان القائمة'),
                                       items: [
@@ -446,35 +467,86 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                                       onChanged: (value) => after = value,
                                     ),
                                     const SizedBox(height: 9),
-                                    TextFormField(
-                                      key: const ValueKey(
-                                          'approved-column-count'),
-                                      initialValue: ar(columnCount),
-                                      keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                          labelText: 'عدد الأعمدة',
-                                          helperText: 'يشمل عمود التسلسل'),
-                                      onChanged: (text) {
-                                        final entered =
-                                            int.tryParse(en(text.trim()));
-                                        if (entered == null ||
-                                            entered < 1 ||
-                                            entered > maxColumns) return;
-                                        refresh(() {
-                                          while (titles.length < entered) {
-                                            titles.add(_ColumnTitle(''));
-                                          }
-                                          columnCount = entered;
-                                        });
-                                      },
-                                      validator: (text) {
-                                        final entered = int.tryParse(
-                                            en(text?.trim() ?? ''));
-                                        return entered == null ||
+                                    KeyedSubtree(
+                                        key: ValueKey(columnsRevision),
+                                        child: TextFormField(
+                                          key: const ValueKey(
+                                              'approved-column-count'),
+                                          initialValue: ar(columnCount),
+                                          keyboardType: TextInputType.number,
+                                          decoration: const InputDecoration(
+                                              labelText: 'عدد الأعمدة',
+                                              helperText: 'يشمل عمود التسلسل'),
+                                          onChanged: (text) {
+                                            final entered =
+                                                int.tryParse(en(text.trim()));
+                                            if (entered == null ||
                                                 entered < 1 ||
-                                                entered > maxColumns
-                                            ? 'أدخل عددًا من ١ إلى ${ar(maxColumns)}'
-                                            : null;
+                                                entered > maxColumns) return;
+                                            refresh(() {
+                                              while (titles.length < entered) {
+                                                titles.add(_ColumnTitle(''));
+                                              }
+                                              columnCount = entered;
+                                            });
+                                          },
+                                          validator: (text) {
+                                            final entered = int.tryParse(
+                                                en(text?.trim() ?? ''));
+                                            return entered == null ||
+                                                    entered < 1 ||
+                                                    entered > maxColumns
+                                                ? 'أدخل عددًا من ١ إلى ${ar(maxColumns)}'
+                                                : null;
+                                          },
+                                        )),
+                                    const SizedBox(height: 8),
+                                    OutlinedButton.icon(
+                                      key: const ValueKey(
+                                          'create-column-settings'),
+                                      icon: const Icon(
+                                          Icons.view_column_outlined,
+                                          size: 18),
+                                      label: const Text(
+                                          'عرض الأعمدة وتجميع العناوين'),
+                                      onPressed: () async {
+                                        final columns = selectedColumns();
+                                        for (final (index, column)
+                                            in columns.indexed) {
+                                          if ((column['label'] as String)
+                                              .isEmpty)
+                                            column['label'] =
+                                                'عمود ${ar(index + 1)}';
+                                        }
+                                        final result = await Navigator.of(
+                                                dialog)
+                                            .push<List<Map<String, dynamic>>>(
+                                                MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        _ColumnSetupScreen(
+                                                            list: StudioList({
+                                                          'id': 'new',
+                                                          'title':
+                                                              fields['title'],
+                                                          'grade': chosenGrade,
+                                                          'customColumns':
+                                                              columns,
+                                                          'students': <Map<
+                                                              String,
+                                                              dynamic>>[],
+                                                        }))));
+                                        if (result == null || !context.mounted)
+                                          return;
+                                        refresh(() {
+                                          titles
+                                            ..clear()
+                                            ..addAll(result.map((column) =>
+                                                _ColumnTitle(
+                                                    column['label'] as String,
+                                                    column)));
+                                          columnCount = titles.length;
+                                          columnsRevision++;
+                                        });
                                       },
                                     ),
                                     const SizedBox(height: 10),
@@ -607,33 +679,10 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                 )));
     if (!mounted || accepted != true) return;
     await change(() {
-      final selectedTitles =
-          titles.take(columnCount).map((item) => item.text.trim()).toList();
-      final nameColumn =
-          selectedTitles.indexWhere((title) => title.contains('اسم'), 1);
-      final codeColumn =
-          selectedTitles.indexWhere((title) => title == 'رقم القيد', 1);
       final target = list ??
           StudioList({
             'id': 'native-${DateTime.now().microsecondsSinceEpoch}',
-            'customColumns': [
-              for (final (index, title) in selectedTitles.indexed)
-                {
-                  'key': index == 0
-                      ? 'sequence'
-                      : index == nameColumn
-                          ? 'name'
-                          : index == codeColumn
-                              ? 'code'
-                              : 'column-$index',
-                  'label': title,
-                  'width': index == 0
-                      ? 6
-                      : index == nameColumn
-                          ? 30
-                          : 14,
-                }
-            ],
+            'customColumns': selectedColumns(),
             'students': <Map<String, dynamic>>[],
             'pages': 'auto',
             'density': 'standard',
@@ -689,7 +738,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
             (settings.isEmpty ? item.text('teacher') : ''),
     };
     final saved = await studioDialog<bool>(
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => _StudioDialog(
               title: Text('معلمو مواد الصف $selectedGrade'),
               content: SizedBox(
                   width: 420,
@@ -760,7 +809,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
         ? advisorFor(selectedGrade)
         : items.firstOrNull?.text('teacher') ?? '';
     final saved = await studioDialog<bool>(
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => _StudioDialog(
               title: Text('مرشد الصف $selectedGrade'),
               content: TextFormField(
                 key: const ValueKey('approved-advisor'),
@@ -913,7 +962,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
 
   Future<void> deleteList(StudioList list) async {
     final confirmed = await studioDialog<bool>(
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => _StudioDialog(
               title: const Text('حذف القائمة؟'),
               content: Text(
                   'سيُحذف «${list.title}» من قوائم الصف ${list.grade} مع بياناته.'),

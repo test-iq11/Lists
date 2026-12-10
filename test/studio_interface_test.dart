@@ -115,11 +115,38 @@ void main() {
 
     await tester.tap(find.text('المحرّر'));
     await tester.pumpAndSettle();
-    final scroll = tester
-        .widget<SingleChildScrollView>(
-            find.byKey(const ValueKey('approved-scroll')))
-        .controller!;
-    expect(scroll.offset, greaterThan(0));
+    expect(find.text('تحرير القائمة'), findsOneWidget);
+    await tester.tap(find.text('الأعمدة'));
+    await tester.pumpAndSettle();
+    final width = find.byKey(const ValueKey('editor-properties-1'));
+    await tester.ensureVisible(width);
+    await tester.tap(width);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('editor-column-width')), '٢٠');
+    await tester.tap(find.text('حفظ العمود'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('العرض ٢٠.٠'), findsOneWidget);
+    final split = find.byKey(const ValueKey('editor-split-1'));
+    await tester.ensureVisible(split);
+    await tester.tap(split);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('editor-group-title')), 'رقم الطالب');
+    await tester.tap(find.text('تقسيم إلى فرعين'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('تحت «رقم الطالب»'), findsNWidgets(2));
+    await tester.tap(find.text('حفظ التعديلات'));
+    await tester.pumpAndSettle();
+    expect(find.text('تحرير القائمة'), findsNothing);
+    final updated = jsonDecode(database['approved-studio/default']!) as Map;
+    final edited = (updated['lists'] as List)
+        .firstWhere((item) => item['id'] == 'github-fifth-math');
+    final columns = edited['customColumns'] as List;
+    expect(columns, hasLength(7));
+    expect(columns[1]['width'], 10);
+    expect(columns[1]['manualGroup'], 'رقم الطالب');
+    expect(columns[1]['manualGroupId'], columns[2]['manualGroupId']);
 
     await tester.tap(find.text('القوائم'));
     await tester.pumpAndSettle();

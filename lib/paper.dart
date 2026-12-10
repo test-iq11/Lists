@@ -6,6 +6,15 @@ import 'paper_designs.dart';
 
 const mm = 96 / 25.4;
 const paperFontFamily = 'StudioArabic';
+String _pageFont(Map<String, String> values) =>
+    values['paperFont'] == 'serif' ? 'serif' : paperFontFamily;
+
+Color? _paperColor(Map<String, String> values, String key) {
+  final hex = (values[key] ?? '').replaceFirst('#', '');
+  if (!RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(hex)) return null;
+  return Color(0xff000000 | int.parse(hex, radix: 16));
+}
+
 Size physicalPaperSize(Map<String, String> v) {
   final a3 = v['size'] == 'A3', land = v['orientation'] == 'landscape';
   final w = a3 ? 297 : 210, h = a3 ? 420 : 297;
@@ -86,7 +95,7 @@ class PaperLayout {
     final v = page.v;
     pad = setting(v, 'pad', 4, 2, 12) * mm;
     final weights = List<double>.generate(page.t.cols,
-        (i) => setting(v, 'width|${page.t.id}|$i', page.t.weights[i], .3, 12));
+        (i) => setting(v, 'width|${page.t.id}|$i', page.t.weights[i], .01, 12));
     final sum = weights.reduce((a, b) => a + b);
     xs = [size.width - pad];
     for (final w in weights) {
@@ -101,7 +110,7 @@ class PaperLayout {
           text: TextSpan(
               text: ar(cell.label),
               style: TextStyle(
-                  fontFamily: paperFontFamily,
+                  fontFamily: _pageFont(v),
                   fontFamilyFallback: const ['Roboto'],
                   fontSize: hf,
                   fontWeight: FontWeight.bold)),
@@ -115,7 +124,8 @@ class PaperLayout {
       tp.dispose();
       if (need > have) heights[cell.y + cell.rs - 1] += need - have;
     }
-    final logo = setting(v, 'logoSize', 16, 9, 30) * mm;
+    final logo =
+        v['show-logo'] == 'off' ? 0.0 : setting(v, 'logoSize', 16, 9, 30) * mm;
     final col = (size.width - 2 * pad) / 3;
     final line = math.max(18.0, setting(v, 'headerFont', 13, 8, 20) * 1.6);
     final y = pad + (v['show-header'] == 'off' ? 6 : 26 + logo + 6);
@@ -153,9 +163,13 @@ class PaperLayout {
       ys.add(ys.last + h);
     }
     bodyTop = ys.last;
-    footerTop = size.height - pad - 64 - (page.pages > 1 ? 16 : 0);
+    footerTop = size.height - pad - 64 - (page.showPageNumber ? 16 : 0);
+    final rowScale = setting(v, 'rowHeightScale', 100, 40, 100) / 100;
     rowHeight = math.max(
-        1.0, (footerTop - 8 - bodyTop) / math.max(1, page.end - page.start));
+        1.0,
+        (footerTop - 8 - bodyTop) *
+            rowScale /
+            math.max(1, page.rowsOnSheet ?? page.end - page.start));
     final sw = (size.width - 2 * pad) / page.statistics.length;
     for (var i = 0; i < page.statistics.length; i++) {
       final id = i == page.statistics.length - 1 ? 'stat5' : 'stat$i';
@@ -235,7 +249,7 @@ class PaperPainter extends CustomPainter {
         text: TextSpan(
             text: ar(s),
             style: TextStyle(
-                fontFamily: paperFontFamily,
+                fontFamily: _pageFont(page.v),
                 fontFamilyFallback: const ['Roboto'],
                 color: color,
                 fontSize: f,
@@ -300,19 +314,24 @@ class PaperPainter extends CustomPainter {
         showMetadata = v['show-metadata'] != 'off';
     final showStats = v['show-stats'] != 'off',
         showSign = v['show-sign'] != 'off';
-    final foreground = design?.ink ?? const Color(0xff111111);
-    final frame = design != null
-        ? design.frame
-        : active('colorFrame')
-            ? base
-            : Colors.black;
-    final grid = design != null
-        ? visible(design.grid, const Color(0xffa0afb1))
-        : active('colorFrame')
-            ? shade(.83)
-            : const Color(0xff222222);
+    final customInk = _paperColor(v, 'textColor'),
+        customBorder = _paperColor(v, 'borderColor');
+    final showGrid = v['show-grid'] != 'off';
+    final foreground = customInk ?? design?.ink ?? const Color(0xff111111);
+    final frame = customBorder ??
+        (design != null
+            ? design.frame
+            : active('colorFrame')
+                ? base
+                : Colors.black);
+    final grid = customBorder ??
+        (design != null
+            ? visible(design.grid, const Color(0xffa0afb1))
+            : active('colorFrame')
+                ? shade(.83)
+                : const Color(0xff222222));
     final border = Paint()
-      ..color = grid
+      ..color = showGrid ? grid : Colors.transparent
       ..style = PaintingStyle.stroke
       ..strokeWidth = setting(v, 'lineWidth', .85, .3, 3);
     final hf = setting(v, 'headerFont', 13, 8, 20),
@@ -322,10 +341,13 @@ class PaperPainter extends CustomPainter {
 
     canvas.save();
     canvas.scale(actual.width / s.width, actual.height / s.height);
-    fill(canvas, Offset.zero & s, design?.paper ?? Colors.white);
-    design?.paintUpper(canvas, s, layout.metadataTop - 2);
-    design?.paintLower(canvas, s, s.height - layout.footerTop + 8);
-    if (frame.a > 0) {
+    fill(canvas, Offset.zero & s,
+        _paperColor(v, 'backgroundColor') ?? design?.paper ?? Colors.white);
+    if (v['show-ornaments'] != 'off') {
+      design?.paintUpper(canvas, s, layout.metadataTop - 2);
+      design?.paintLower(canvas, s, s.height - layout.footerTop + 8);
+    }
+    if (frame.a > 0 && v['show-frame'] != 'off') {
       canvas.drawRect(
           Rect.fromLTWH(1, 1, s.width - 2, s.height - 2),
           Paint()
@@ -361,14 +383,14 @@ class PaperPainter extends CustomPainter {
             font: font ?? hf,
             bold: true,
             align: align,
-            color: color ?? foreground);
+            color: customInk ?? color ?? foreground);
     }
 
     void metadata(String key, String label, String value) {
       if (!boxes.containsKey(key)) return;
       final r = layout.elementRect(key),
           labelWidth = math.min(r.width * .37, math.max(52.0, hf * 4.2));
-      final color = metaColors?[2].ink ?? foreground;
+      final color = customInk ?? metaColors?[2].ink ?? foreground;
       final labelBox =
           Rect.fromLTRB(r.right - labelWidth, r.top, r.right, r.bottom);
       final valueBox =
@@ -380,10 +402,10 @@ class PaperPainter extends CustomPainter {
     }
 
     if (showHeader) {
-      element('bism', 'بسم الله الرحمن الرحيم',
+      element('bism', v['topText'] ?? 'بسم الله الرحمن الرحيم',
           font: hf + 4, color: design?.bism);
       final logoRect = layout.elementRect('logo');
-      if (design != null) {
+      if (design != null && v['show-logo'] != 'off') {
         final seal = logoRect.inflate(2);
         canvas.drawOval(seal, Paint()..color = Colors.white);
         if (design.seal.a > 0) {
@@ -395,18 +417,19 @@ class PaperPainter extends CustomPainter {
                 ..strokeWidth = 1.1);
         }
       }
-      canvas.drawImageRect(
-          logo,
-          Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble()),
-          logoRect,
-          Paint()..filterQuality = FilterQuality.high);
+      if (v['show-logo'] != 'off')
+        canvas.drawImageRect(
+            logo,
+            Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble()),
+            logoRect,
+            Paint()..filterQuality = FilterQuality.high);
     }
     if (showMetadata) {
       final adminInk = metaColors?[0].ink;
       final examInk = metaColors?[1].ink;
       element('director', page.field('director'),
           align: TextAlign.right, color: adminInk);
-      element('schoolLabel', 'إدارة مدرسة',
+      element('schoolLabel', v['schoolLabelText'] ?? 'إدارة مدرسة',
           align: TextAlign.right, color: adminInk);
       element('school', page.school, align: TextAlign.right, color: adminInk);
       element('exam', 'قائمة امتحان ' + page.field('exam'),
@@ -427,25 +450,33 @@ class PaperPainter extends CustomPainter {
           (cell.label.contains('درجة') || cell.label.contains('المجموع'));
       final tone =
           design?.header(gradeGroup: gradeGroup, column: roles[cell.x]);
-      fill(canvas, rect,
-          tone?.fill ?? (active('colorHead') ? shade(strength) : Colors.white));
+      fill(
+          canvas,
+          rect,
+          _paperColor(v, 'headingColor') ??
+              tone?.fill ??
+              (active('colorHead') ? shade(strength) : Colors.white));
       canvas.drawRect(rect, border);
       text(canvas, cell.label, rect.deflate(1),
           font: tf,
           bold: true,
           vertical: cell.dir.isNotEmpty,
           reverse: cell.dir == 'tbRl',
-          color: tone?.ink ?? foreground);
+          color: customInk ?? tone?.ink ?? foreground);
     }
+    final customRow = _paperColor(v, 'rowColor');
     for (int i = page.start; i < page.end; i++) {
+      final rowOnSheet = i - page.start;
       for (int j = 0; j < page.t.cols; j++) {
         final rect = layout.rowRect(i, j);
         final role = roles[j];
-        final tone = design?.row(i, role);
+        final tone = design?.row(rowOnSheet, role);
         if (tone != null) {
-          fill(canvas, rect, tone.fill);
+          fill(canvas, rect, customRow ?? tone.fill);
           final rule = Paint()
-            ..color = visible(tone.rule, grid)
+            ..color = showGrid
+                ? customBorder ?? visible(tone.rule, grid)
+                : Colors.transparent
             ..strokeWidth = border.strokeWidth;
           if (design!.dotted) {
             for (double x = rect.left; x < rect.right; x += 4) {
@@ -472,15 +503,19 @@ class PaperPainter extends CustomPainter {
                 Paint()..color = design.indexFill);
           }
         } else {
-          if (active('colorRows') && i.isOdd)
+          if (customRow != null) {
+            fill(canvas, rect, customRow);
+          } else if (active('colorRows') && rowOnSheet.isOdd)
             fill(canvas, rect, shade(strength * .48));
           canvas.drawRect(rect, border);
         }
-        final valueInk = j == 0 && design != null
-            ? visible(design.indexInk, tone?.ink ?? foreground)
-            : tone?.ink ?? foreground;
+        final valueInk = customInk ??
+            (j == 0 && design != null
+                ? visible(design.indexInk, tone?.ink ?? foreground)
+                : tone?.ink ?? foreground);
         text(canvas, page.value(i, j), rect.deflate(1),
             font: cf,
+            bold: v['bodyBold'] == 'on',
             align: j == 0
                 ? TextAlign.center
                 : switch (v['bodyAlign']) {
@@ -518,7 +553,7 @@ class PaperPainter extends CustomPainter {
         final value = entry.$2 == 'teacher' ? page.teacher : page.principal;
         element(entry.$2, '$label / $value', font: ff, color: tone?.ink);
       }
-    if (page.pages > 1)
+    if (page.showPageNumber)
       text(canvas, 'صفحة ' + ar(page.index + 1) + ' من ' + ar(page.pages),
           Rect.fromLTWH(p, foot + 50, s.width - 2 * p, 16),
           font: 10, color: foreground);

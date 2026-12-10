@@ -190,7 +190,7 @@ class _WorkspaceState extends State<_Workspace> {
       ..[_draftKey] = _draft;
     final legacy = data['draft'] as Map? ?? {};
     final bytes = utf8.encode(jsonEncode({
-      'version': 15,
+      'version': 16,
       'database': data,
       'approvedStudio': _draft,
       'workspace': data['workspace'] ?? {},

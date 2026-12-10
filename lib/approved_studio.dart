@@ -16,6 +16,9 @@ import 'studio_interface.dart';
 
 part 'approved_studio_forms.dart';
 part 'approved_studio_exam.dart';
+part 'approved_studio_components.dart';
+part 'approved_studio_editor.dart';
+part 'approved_studio_columns.dart';
 
 const _ink = Color(0xff17282d);
 const _dark = Color(0xff14282e);
@@ -31,7 +34,44 @@ final _approvedTheme = ThemeData(
   fontFamily: paperFontFamily,
   fontFamilyFallback: const ['Roboto'],
   scaffoldBackgroundColor: _cream,
+  filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+    backgroundColor: _dark,
+    foregroundColor: Colors.white,
+    minimumSize: const Size(0, 38),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    textStyle: const TextStyle(
+        fontFamily: paperFontFamily, fontSize: 12, fontWeight: FontWeight.w700),
+  )),
+  outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+    foregroundColor: _dark,
+    side: const BorderSide(color: _line),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    textStyle: const TextStyle(
+        fontFamily: paperFontFamily, fontSize: 12, fontWeight: FontWeight.w700),
+  )),
+  textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+    foregroundColor: _dark,
+    minimumSize: const Size(0, 38),
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    textStyle: const TextStyle(
+        fontFamily: paperFontFamily, fontSize: 12, fontWeight: FontWeight.w600),
+  )),
   inputDecorationTheme: const InputDecorationTheme(
+    filled: true,
+    fillColor: Colors.white,
+    enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+        borderSide: BorderSide(color: _line)),
+    focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+        borderSide: BorderSide(color: _dark, width: 1.5)),
+    labelStyle:
+        TextStyle(color: _muted, fontSize: 13, fontWeight: FontWeight.w600),
     isDense: true,
     border:
         OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(7))),
@@ -194,11 +234,13 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
     }
   }
 
+  void updateDocumentProgress(int page, int total) {
+    if (mounted)
+      setState(() => progress = 'إعداد الورقة ${ar(page)} من ${ar(total)}');
+  }
+
   Future<Uint8List> makeStudioPdf(List<PaperPage> pages) =>
-      makePdf(pages, widget.logo, (page, total) {
-        if (mounted)
-          setState(() => progress = 'إعداد الورقة ${ar(page)} من ${ar(total)}');
-      }, stamp: widget.stamp);
+      makePdf(pages, widget.logo, updateDocumentProgress, stamp: widget.stamp);
 
   String documentName(String title, String extension) {
     final safe = title.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), ' ').trim();
@@ -226,7 +268,10 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
   Future<void> exportList(StudioList list, {required bool word}) async {
     await runDocumentJob('إعداد الملف', 'تعذّر حفظ الملف', () async {
       final pages = pagesFor(list);
-      final bytes = word ? makeDocx(pages) : await makeStudioPdf(pages);
+      final bytes = word
+          ? await makeVisualDocx(pages, widget.logo, updateDocumentProgress,
+              stamp: widget.stamp)
+          : await makeStudioPdf(pages);
       if (!mounted) return;
       final saved = await saveAppFile(
         documentName(list.title, word ? 'docx' : 'pdf'),
@@ -241,8 +286,10 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
 
   void preview(List<PaperPage> pages) =>
       Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => FullPaperPreview(
-            pages: pages, logo: widget.logo, stamp: widget.stamp),
+        builder: (_) => Theme(
+            data: _approvedTheme,
+            child: FullPaperPreview(
+                pages: pages, logo: widget.logo, stamp: widget.stamp)),
       ));
 
   Widget action(String label, VoidCallback? callback,
@@ -282,22 +329,13 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
       );
 
   Widget dropdown<T>(String label, T? value, List<DropdownMenuItem<T>> items,
-          ValueChanged<T?> onChanged,
-          {Key? key}) =>
-      InputDecorator(
-        decoration: InputDecoration(labelText: label),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<T>(
-            key: key,
-            isExpanded: true,
-            isDense: true,
-            value: value,
-            items: items,
-            hint: const Text('اختر'),
-            onChanged: items.isEmpty ? null : onChanged,
-          ),
-        ),
-      );
+          ValueChanged<T?> onChanged, {Key? key}) =>
+      _StudioDropdown<T>(
+          key: key,
+          initialValue: value,
+          decoration: InputDecoration(labelText: label),
+          items: items,
+          onChanged: onChanged);
 
   Widget header(StudioList? list) => ColoredBox(
         color: _dark,
@@ -324,7 +362,7 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
                   ('ملف الامتحان', openExamFile),
                   ('القوائم', manageLists),
                   ('التصاميم', list == null ? null : () => showDesigns(list)),
-                  ('المحرّر', focusEditor),
+                  ('المحرّر', list == null ? null : () => openListEditor(list)),
                 ])
                   Expanded(
                     child: TextButton(
@@ -583,15 +621,14 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
           ]),
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            title: const Text('تقسيم القائمة على أوراق',
-                style: TextStyle(fontSize: 12)),
+            title: const Text('أوراق متتابعة', style: TextStyle(fontSize: 12)),
             subtitle: Text(list.requestedPages == null
                 ? 'تلقائي'
                 : '${ar(list.requestedPages)} ورقة'),
             children: [
               const Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: Text('يوزّع صفوف نسخة واحدة على عدة أوراق.',
+                  child: Text('كل ورقة بنفس الحقول، ويستمر التسلسل في التالية.',
                       style: TextStyle(color: _muted, fontSize: 11))),
               const SizedBox(height: 5),
               Wrap(spacing: 6, runSpacing: 5, children: [

@@ -221,8 +221,11 @@ class PaperPage {
   final bool blank;
   final int start, end, index, pages;
   final List<String> names;
+  final int? repeatEvery, rowsOnSheet;
   PaperPage(this.t, this.v, this.edits, this.blank, this.start, this.end,
-      this.index, this.pages, this.names);
+      this.index, this.pages, this.names,
+      {this.repeatEvery, this.rowsOnSheet});
+  bool get showPageNumber => pages > 1 && repeatEvery == null;
   String field(String k) => blank &&
           (['section', 'date', 'teacher', 'names'].contains(k) ||
               k.startsWith('st'))
@@ -232,14 +235,16 @@ class PaperPage {
   String value(int row, int col) {
     if (col == 0) return ar(row + 1);
     if (blank) return '';
-    final line = row < names.length ? names[row] : '';
+    final sourceRow = repeatEvery == null ? row : row % repeatEvery!;
+    final line = sourceRow < names.length ? names[sourceRow] : '';
     final split = line.indexOf('|');
     final fallback = col == t.nameCol
         ? (split < 0 ? line : line.substring(split + 1).trim())
         : col == t.nameCol - 1 && split >= 0
             ? line.substring(0, split).trim()
             : '';
-    return ar(edits[cellKey(row, col)] ?? fallback);
+    return ar(
+        edits[cellKey(row, col)] ?? edits[cellKey(sourceRow, col)] ?? fallback);
   }
 
   String get dateText => field('date').isEmpty

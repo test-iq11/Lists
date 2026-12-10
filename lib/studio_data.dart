@@ -149,7 +149,36 @@ Map<String, dynamic> makeApprovedStudioDraft({
 }
 
 const studioMaxRows = 200;
+const studioMaxColumns = 40;
 const studioMaxCopies = 50;
+
+const studioAppearanceKeys = {
+  'pad',
+  'logoSize',
+  'headerFont',
+  'headingFont',
+  'cellFont',
+  'footerFont',
+  'lineWidth',
+  'frameWidth',
+  'rowHeightScale',
+  'bodyAlign',
+  'bodyBold',
+  'paperFont',
+  'backgroundColor',
+  'headingColor',
+  'rowColor',
+  'textColor',
+  'borderColor',
+  'topText',
+  'schoolLabelText',
+  'watermark',
+  'waterOpacity',
+  'show-grid',
+  'show-frame',
+  'show-ornaments',
+  'show-logo',
+};
 
 int studioCopyCount(Object? value) =>
     (int.tryParse(en('$value')) ?? 1).clamp(1, studioMaxCopies);
@@ -187,6 +216,15 @@ class StudioList {
 
   List<Map<String, dynamic>> get rows =>
       (data['students'] as List).cast<Map<String, dynamic>>();
+
+  int get rowsPerSheet => math.max(1, rows.length);
+  int get editableRowCount => rowsPerSheet * (requestedPages ?? 1);
+  Map get _continuations => data['continuationCells'] as Map? ?? const {};
+  Map<String, dynamic> get appearance =>
+      (data['paperAppearance'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+
+  String _continuationKey(int row) =>
+      '${row ~/ rowsPerSheet}:${row % rowsPerSheet}';
 
   List<Map<String, dynamic>> get columns {
     final stored = data['customColumns'] ?? data['sourceColumns'];
@@ -254,13 +292,53 @@ class StudioList {
     ];
   }
 
+  void replaceColumns(List<Map<String, dynamic>> updated) {
+    final kept = updated.map((column) => column['key']).toSet();
+    final removed = columns
+        .map((column) => column['key'])
+        .where((key) => !kept.contains(key))
+        .toSet();
+    data['customColumns'] = updated;
+    if (removed.isEmpty) return;
+    for (final row in rows) {
+      if (removed.contains('name')) row.remove('name');
+      if (removed.contains('code')) row.remove('code');
+      (row['values'] as Map?)?.removeWhere((key, _) => removed.contains(key));
+    }
+    for (final overrides in _continuations.values) {
+      (overrides as Map).removeWhere((key, _) => removed.contains(key));
+    }
+  }
+
   bool insertRows(int at, int amount) {
     if (at < 0 ||
         at > rows.length ||
         amount < 1 ||
         rows.length + amount > studioMaxRows) return false;
     rows.insertAll(at, List.generate(amount, (_) => <String, dynamic>{}));
+    _shiftContinuationRows(at, amount);
     return true;
+  }
+
+  bool removeRow(int at) {
+    if (at < 0 || at >= rows.length || rows.length < 2) return false;
+    rows.removeAt(at);
+    _shiftContinuationRows(at, -1);
+    return true;
+  }
+
+  void _shiftContinuationRows(int at, int delta) {
+    if (_continuations.isEmpty) return;
+    final shifted = <String, dynamic>{};
+    for (final entry in _continuations.entries) {
+      final coordinates = entry.key.toString().split(':');
+      final row = int.tryParse(coordinates.last);
+      if (coordinates.length != 2 || row == null || (row == at && delta < 0))
+        continue;
+      shifted['${coordinates.first}:${row < at ? row : row + delta}'] =
+          entry.value;
+    }
+    data['continuationCells'] = shifted;
   }
 
   int get minimumRows {
@@ -271,7 +349,14 @@ class StudioList {
                 ?.values
                 .any((value) => value.toString().trim().isNotEmpty) ==
             true);
-    return math.max(1, last + 1);
+    final lastContinuation = _continuations.entries
+        .where((entry) => (entry.value as Map)
+            .values
+            .any((item) => item.toString().trim().isNotEmpty))
+        .map(
+            (entry) => int.tryParse(entry.key.toString().split(':').last) ?? -1)
+        .fold(-1, math.max);
+    return math.max(1, math.max(last, lastContinuation) + 1);
   }
 
   bool resize(int total) {
@@ -285,7 +370,13 @@ class StudioList {
   String cellValue(int row, int column) {
     final key = columns[column]['key'];
     if (key == 'sequence') return ar(row + 1);
-    final entry = rows[row];
+    final continuation = row >= rowsPerSheet
+        ? _continuations[_continuationKey(row)] as Map?
+        : null;
+    final override = continuation?[key];
+    if (override != null) return override.toString();
+    final entry =
+        rows.isEmpty ? const <String, dynamic>{} : rows[row % rowsPerSheet];
     return (key == 'name' || key == 'code'
                 ? entry[key]
                 : (entry['values'] as Map?)?[key])
@@ -295,7 +386,16 @@ class StudioList {
 
   void setCell(int row, int column, String value) {
     final key = columns[column]['key'] as String;
-    if (key == 'sequence') return;
+    if (key == 'sequence' || row < 0 || row >= editableRowCount) return;
+    if (row >= rowsPerSheet) {
+      final continuations =
+          (data['continuationCells'] ??= <String, dynamic>{}) as Map;
+      final overrides =
+          (continuations[_continuationKey(row)] ??= <String, dynamic>{}) as Map;
+      overrides[key] = value;
+      return;
+    }
+    if (rows.isEmpty) rows.add(<String, dynamic>{});
     final entry = rows[row];
     if (key == 'name' || key == 'code') {
       entry[key] = value;
@@ -309,21 +409,30 @@ class StudioList {
     final fields = columns;
     final source = data['source'] as Map?;
     final nameCol = fields.indexWhere((field) => field['key'] == 'name');
-    final depth = source?['depth'] as int? ??
-        (fields.any((field) => field['group'] != null) ? 2 : 1);
+    final sourceDepth = source?['depth'] as int? ?? 1;
+    final depth = math.max(
+        sourceDepth,
+        fields.any((field) =>
+                field['group'] != null || field['manualGroup'] != null)
+            ? 2
+            : 1);
+    final sourceOffset = depth - sourceDepth;
     final sourceCells = (source?['cells'] as List?)?.cast<Map>() ?? [];
     final matrix = List.generate(
         depth,
         (y) => List.generate(fields.length, (x) {
               final field = fields[x];
+              if (field['manualGroup'] != null) return (field, x, y == 0);
+              if (field['standalone'] == true) return (field, x, false);
+              final sourceRow = math.max(0, y - sourceOffset);
               final index = field['sourceIndex'] as int?;
               if (index != null) {
                 final match = sourceCells
                     .where((cell) =>
                         index >= (cell['x'] as int) &&
                         index < (cell['x'] as int) + (cell['span'] as int) &&
-                        y >= (cell['y'] as int) &&
-                        y < (cell['y'] as int) + (cell['rs'] as int))
+                        sourceRow >= (cell['y'] as int) &&
+                        sourceRow < (cell['y'] as int) + (cell['rs'] as int))
                     .firstOrNull;
                 if (match != null) return (match, x, false);
               } else if (sourceCells.isNotEmpty) {
@@ -342,17 +451,20 @@ class StudioList {
                       .where((cell) =>
                           before >= (cell['x'] as int) &&
                           after < (cell['x'] as int) + (cell['span'] as int) &&
-                          y >= (cell['y'] as int) &&
-                          y < (cell['y'] as int) + (cell['rs'] as int) &&
-                          (cell['y'] as int) + (cell['rs'] as int) < depth)
+                          sourceRow >= (cell['y'] as int) &&
+                          sourceRow <
+                              (cell['y'] as int) + (cell['rs'] as int) &&
+                          (cell['y'] as int) + (cell['rs'] as int) <
+                              sourceDepth)
                       .firstOrNull;
                   if (group != null) return (group, x, false);
                 }
               }
               return (field, x, y == 0 && field['group'] != null);
             }));
+    Object? groupId(Map field) => field['manualGroupId'] ?? field['group'];
     bool same((Map, int, bool) a, (Map, int, bool) b) => a.$3 && b.$3
-        ? a.$1['group'] == b.$1['group']
+        ? groupId(a.$1) == groupId(b.$1)
         : a.$3 == b.$3 && identical(a.$1, b.$1);
     final occupied =
         List.generate(depth, (_) => List.filled(fields.length, false));
@@ -383,11 +495,13 @@ class StudioList {
           'span': span,
           'rs': height,
           'label': cell.$3
-              ? cell.$1['group']
+              ? cell.$1['manualGroup'] ?? cell.$1['group']
               : sourceCell && (span > 1 || y + height < depth)
                   ? cell.$1['label']
                   : fields[x]['label'],
-          'dir': cell.$1['dir'] ?? '',
+          'dir': span == 1 && y + height == depth
+              ? fields[x]['direction'] ?? cell.$1['dir'] ?? ''
+              : cell.$1['dir'] ?? '',
         });
       }
     }
@@ -443,6 +557,11 @@ class StudioList {
         for (final (index, weight) in weights.indexed)
           'width|${template.id}|$index':
               '${weight / math.max(maxWeight, 1) * 9}',
+        for (final entry
+            in (data['paperAppearance'] as Map? ?? const {}).entries)
+          if (studioAppearanceKeys.contains(entry.key) ||
+              entry.key.toString().startsWith('pos|'))
+            entry.key.toString(): entry.value.toString(),
       });
   }
 
@@ -462,6 +581,38 @@ class StudioList {
         if (value != null) edits['$prefix|$row|$col'] = value.toString();
       }
     }
+    if (requestedPages case final count?) {
+      final columnIndexes = {
+        for (final (index, column) in fields.indexed) column['key']: index
+      };
+      for (final entry in _continuations.entries) {
+        final parts =
+            entry.key.toString().split(':').map(int.tryParse).toList();
+        if (parts.length != 2 || parts.any((part) => part == null)) continue;
+        final sheet = parts.first!, row = parts.last!;
+        if (sheet < 1 || sheet >= count || row < 0 || row >= rowsPerSheet)
+          continue;
+        for (final cell in (entry.value as Map).entries) {
+          final col = columnIndexes[cell.key];
+          if (col != null && col > 0)
+            edits['$prefix|${sheet * rowsPerSheet + row}|$col'] =
+                cell.value.toString();
+        }
+      }
+      return List.generate(
+          count,
+          (index) => PaperPage(
+              current,
+              values,
+              edits,
+              false,
+              index * rowsPerSheet,
+              (index + 1) * rowsPerSheet,
+              index,
+              count,
+              const [],
+              repeatEvery: rowsPerSheet));
+    }
     final density = switch (text('density')) {
       'compact' => 1.22,
       'spacious' => .79,
@@ -472,7 +623,15 @@ class StudioList {
             (size == 'A3' ? 1.4 : 1) *
             density)
         .floor();
-    return makePages(current, values, edits, capacity: capacity);
+    final sheets = makePages(current, values, edits, capacity: capacity);
+    return sheets.length == 1
+        ? sheets
+        : [
+            for (final page in sheets)
+              PaperPage(page.t, page.v, page.edits, page.blank, page.start,
+                  page.end, page.index, page.pages, page.names,
+                  rowsOnSheet: capacity)
+          ];
   }
 }
 
