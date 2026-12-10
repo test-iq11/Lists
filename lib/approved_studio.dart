@@ -24,6 +24,20 @@ const _line = Color(0xffd8dedb);
 const _canvas = Color(0xffdfe5df);
 const _muted = Color(0xff526368);
 
+final _approvedTheme = ThemeData(
+  colorScheme: ColorScheme.fromSeed(seedColor: _dark, surface: Colors.white)
+      .copyWith(primary: _dark, onPrimary: Colors.white, onSurface: _ink),
+  fontFamily: paperFontFamily,
+  fontFamilyFallback: const ['Roboto'],
+  scaffoldBackgroundColor: _cream,
+  inputDecorationTheme: const InputDecorationTheme(
+    isDense: true,
+    border:
+        OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(7))),
+    contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+  ),
+);
+
 class ApprovedStudio extends StatefulWidget {
   const ApprovedStudio({
     super.key,
@@ -47,6 +61,7 @@ class ApprovedStudio extends StatefulWidget {
 class _ApprovedStudioState extends State<ApprovedStudio> {
   late final Map<String, dynamic> draft;
   late final List<StudioList> lists;
+  late final Map<String, String> rememberedLists;
   late String grade;
   String? selected;
   int pageIndex = 0;
@@ -62,6 +77,8 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
         .cast<Map<String, dynamic>>()
         .map(StudioList.new)
         .toList();
+    rememberedLists =
+        Map<String, String>.from(draft['rememberedLists'] as Map? ?? {});
     selected = draft['selected'] as String?;
     final previous = lists.where((list) => list.id == selected).firstOrNull;
     grade = draft['grade'] as String? ?? previous?.grade ?? grades.first;
@@ -69,6 +86,8 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
         ? previous?.isPrimary ?? false
         : draft['listType'] == 'general';
   }
+
+  String get scope => '$grade|${generalOnly ? 'general' : 'subject'}';
 
   List<StudioList> get visibleLists => studioListsForGrade(lists, grade)
       .where((list) => list.isPrimary == generalOnly)
@@ -83,11 +102,13 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
 
   Future<void> change(VoidCallback update) async {
     setState(update);
+    if (current case final list?) rememberedLists[scope] = list.id;
     try {
       await widget.onSave({
         ...draft,
         'grade': grade,
         'listType': generalOnly ? 'general' : 'subject',
+        'rememberedLists': Map.of(rememberedLists),
         'selected': current?.id,
         'lists': lists.map((list) => list.data).toList(),
       });
@@ -95,6 +116,14 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
       if (mounted) notify('تعذّر حفظ التغييرات على الجهاز');
     }
   }
+
+  void switchScope({String? newGrade, bool? general}) => change(() {
+        if (current case final list?) rememberedLists[scope] = list.id;
+        grade = newGrade ?? grade;
+        generalOnly = general ?? generalOnly;
+        selected = rememberedLists[scope];
+        pageIndex = 0;
+      });
 
   void select(StudioList list) => change(() {
         grade = list.grade;
@@ -279,12 +308,7 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
         for (final option in gradeOptions)
           DropdownMenuItem(value: option, child: Text(option))
       ], (option) {
-        if (option != null)
-          change(() {
-            grade = option;
-            selected = null;
-            pageIndex = 0;
-          });
+        if (option != null) switchScope(newGrade: option);
       }, key: const ValueKey('approved-grade')),
       const SizedBox(height: 9),
       Row(children: [
@@ -295,13 +319,7 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
           Expanded(
               child: Padding(
             padding: const EdgeInsetsDirectional.only(end: 4),
-            child: action(
-                label,
-                () => change(() {
-                      generalOnly = general;
-                      selected = null;
-                      pageIndex = 0;
-                    }),
+            child: action(label, () => switchScope(general: general),
                 background: generalOnly == general ? _dark : null),
           )),
       ]),
@@ -529,25 +547,13 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
   Widget build(BuildContext context) {
     final list = current;
     final pages = list?.pages(size, orientation);
-    final theme = ThemeData(
-      colorScheme:
-          ColorScheme.fromSeed(seedColor: _dark, surface: Colors.white),
-      fontFamily: paperFontFamily,
-      scaffoldBackgroundColor: _cream,
-      inputDecorationTheme: const InputDecorationTheme(
-        isDense: true,
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.all(Radius.circular(7))),
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-      ),
-    );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
           statusBarColor: _dark,
           systemNavigationBarColor: _cream,
           systemNavigationBarIconBrightness: Brightness.dark),
       child: Theme(
-        data: theme,
+        data: _approvedTheme,
         child: Scaffold(
           body: Stack(children: [
             Column(children: [

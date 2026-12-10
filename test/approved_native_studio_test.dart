@@ -105,6 +105,11 @@ void main() {
     expect(stored('primary').pages('A4', 'portrait').single.v['signatureRole'],
         'advisor');
     expect(stored('math').pages('A4', 'portrait').first.teacher, 'أحمد');
+    await tester.tap(find.text('قوائم المواد'));
+    await tester.pumpAndSettle();
+    expect(find.text('قائمة الرياضيات'), findsOneWidget);
+    await tester.tap(find.text('القوائم العامة'));
+    await tester.pumpAndSettle();
 
     const channel = MethodChannel('net.nfet.printing');
     const codec = StandardMethodCodec();

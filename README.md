@@ -12,7 +12,7 @@
 
 ## بناء Android
 
-من صفحة Actions شغّل **Build Qawaemi Android APK** على الفرع المطلوب. يشغّل GitHub التحليل والاختبارات ثم يرفع **qawaemi-v14-android-apk** للتنزيل.
+من صفحة Actions شغّل **Build Qawaemi Android APK** على الفرع المطلوب. يشغّل GitHub التحليل والاختبارات ثم يرفع **qawaemi-v14.0.1-android-apk** للتنزيل.
 
 ## ملاحظات الإصدارات السابقة
 

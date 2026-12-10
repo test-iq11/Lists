@@ -1,12 +1,17 @@
 part of 'approved_studio.dart';
 
 extension ApprovedStudioForms on _ApprovedStudioState {
+  Future<T?> studioDialog<T>({required WidgetBuilder builder}) => showDialog<T>(
+        context: context,
+        builder: (_) =>
+            Theme(data: _approvedTheme, child: Builder(builder: builder)),
+      );
+
   Future<int?> askNumber(
       String title, String label, int initial, int min, int max) async {
     final form = GlobalKey<FormState>();
     var value = initial;
-    return showDialog<int>(
-        context: context,
+    return studioDialog<int>(
         builder: (dialog) => AlertDialog(
               title: Text(title),
               content: Form(
@@ -59,8 +64,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
     }
     final form = GlobalKey<FormState>();
     var count = 1, position = total;
-    final add = await showDialog<bool>(
-        context: context,
+    final add = await studioDialog<bool>(
         builder: (dialog) => AlertDialog(
               title: const Text('إضافة صفوف'),
               content: Form(
@@ -129,8 +133,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
     final columns = list.columns;
     final form = GlobalKey<FormState>();
     var name = '', at = columns.length;
-    final add = await showDialog<bool>(
-        context: context,
+    final add = await studioDialog<bool>(
         builder: (dialog) => AlertDialog(
               title: const Text('إضافة عمود'),
               content: Form(
@@ -216,8 +219,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
   Future<void> editCell(StudioList list, int row, int col) async {
     if (row >= list.rows.length) return;
     var value = list.cellValue(row, col);
-    final result = await showDialog<bool>(
-        context: context,
+    final result = await studioDialog<bool>(
         builder: (dialog) => AlertDialog(
               title:
                   Text('${list.columns[col]['label']} · الصف ${ar(row + 1)}'),
@@ -261,8 +263,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
       for (final key in ['header', 'metadata', 'stats', 'sign'])
         key: list?.data[key] != false
     };
-    final accepted = await showDialog<bool>(
-        context: context,
+    final accepted = await studioDialog<bool>(
         builder: (dialog) => StatefulBuilder(
             builder: (context, refresh) => AlertDialog(
                   title: Text(creating ? 'إضافة قائمة' : 'إعدادات القائمة'),
@@ -473,8 +474,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
         norm(item.title): overrides[norm(item.title)]?.toString() ??
             (settings.isEmpty ? item.text('teacher') : ''),
     };
-    final saved = await showDialog<bool>(
-        context: context,
+    final saved = await studioDialog<bool>(
         builder: (dialog) => AlertDialog(
               title: Text('معلمو مواد الصف $selectedGrade'),
               content: SizedBox(
@@ -545,8 +545,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
     var name = hasAdvisor(selectedGrade)
         ? advisorFor(selectedGrade)
         : items.firstOrNull?.text('teacher') ?? '';
-    final saved = await showDialog<bool>(
-        context: context,
+    final saved = await studioDialog<bool>(
         builder: (dialog) => AlertDialog(
               title: Text('مرشد الصف $selectedGrade'),
               content: TextFormField(
@@ -617,8 +616,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
   }
 
   Future<void> deleteList(StudioList list) async {
-    final confirmed = await showDialog<bool>(
-        context: context,
+    final confirmed = await studioDialog<bool>(
         builder: (dialog) => AlertDialog(
               title: const Text('حذف القائمة؟'),
               content: Text(
