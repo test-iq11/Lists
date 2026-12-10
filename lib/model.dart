@@ -57,6 +57,7 @@ class Cell {
 class Template {
   final String grade, subject, sourceGrade, sourceSubject;
   final int cols, h, sourceRows;
+  final int? nameColumn;
   final List<Cell> cells;
   Template(Map<String, dynamic> j)
       : grade = norm(j['g'] as String),
@@ -66,17 +67,21 @@ class Template {
         cols = j['cols'] as int,
         h = j['h'] as int,
         sourceRows = j['sourceRows'] as int,
+        nameColumn = j['nameColumn'] as int?,
         cells = (j['cells'] as List)
             .map((e) => Cell(Map<String, dynamic>.from(e as Map)))
             .toList();
   String get id => '$grade|$subject';
   bool get general => subject == 'النتائج العامة';
-  int get nameCol => cells
-      .firstWhere(
-          (c) =>
-              c.label.contains('اسم التلميذ') || c.label.contains('اسم الطالب'),
-          orElse: () => cells[math.min(2, cells.length - 1)])
-      .x;
+  int get nameCol =>
+      nameColumn ??
+      cells
+          .firstWhere(
+              (c) =>
+                  c.label.contains('اسم التلميذ') ||
+                  c.label.contains('اسم الطالب'),
+              orElse: () => cells[math.min(2, cells.length - 1)])
+          .x;
   List<double> get weights => List<double>.generate(cols, (i) {
         final labels = cells
             .where((c) => i >= c.x && i < c.x + c.span && c.label.isNotEmpty)

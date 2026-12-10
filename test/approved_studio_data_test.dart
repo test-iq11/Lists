@@ -31,6 +31,18 @@ void main() {
     expect(original['section'], isEmpty);
     expect(original['sourceColumns'], hasLength(6));
     expect((original['source'] as Map)['cells'], hasLength(math.cells.length));
+    for (final draft in lists) {
+      final original = templates.firstWhere((template) =>
+          template.grade == StudioList(draft).grade &&
+          template.subject == StudioList(draft).title);
+      final native = StudioList(draft).template;
+      expect(native.cols, original.cols);
+      expect(native.h, original.h);
+      expect(
+          native.cells.map((cell) => (cell.x, cell.y, cell.span, cell.rs)),
+          unorderedEquals(original.cells
+              .map((cell) => (cell.x, cell.y, cell.span, cell.rs))));
+    }
   });
 
   test('existing list settings, optional section, names and cell edits migrate',
@@ -63,5 +75,11 @@ void main() {
     expect(row['name'], 'أحمد');
     expect(row['code'], '٢١٠١');
     expect((row['values'] as Map)['col-3'], '٩٥');
+    final native = StudioList(list);
+    expect(native.insertRows(0, 3), isTrue);
+    expect(native.cellValue(3, 2), 'أحمد');
+    expect(native.resize(3), isFalse);
+    expect(native.resize(4), isTrue);
+    expect(native.pages('A4', 'portrait').last.value(3, 3), '٩٥');
   });
 }

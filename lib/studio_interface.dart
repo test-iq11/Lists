@@ -16,14 +16,15 @@ const _studioAccent = Color(0xff6750a4);
 const _studioBorder = Color(0xffd6ded8);
 const _studioHighlight = Color(0xfff1a273);
 
-ThemeData _studioTheme(BuildContext context) {
+ThemeData _studioTheme(BuildContext context, {bool approvedColors = false}) {
   final base = Theme.of(context);
   return base.copyWith(
-    scaffoldBackgroundColor: _studioSurface,
+    scaffoldBackgroundColor:
+        approvedColors ? const Color(0xfff8f7f3) : _studioSurface,
     colorScheme: base.colorScheme.copyWith(
-      primary: _studioAccent,
+      primary: approvedColors ? _studioHeader : _studioAccent,
       onPrimary: Colors.white,
-      surface: _studioSurface,
+      surface: approvedColors ? Colors.white : _studioSurface,
       onSurface: _studioInk,
       onSurfaceVariant: _studioMuted,
       outlineVariant: _studioBorder,
@@ -581,12 +582,14 @@ class PaperDesignGallery extends StatefulWidget {
     required this.values,
     required this.logo,
     required this.current,
+    this.approvedColors = false,
   });
 
   final Template template;
   final Map<String, String> values;
   final ui.Image logo;
   final String current;
+  final bool approvedColors;
 
   @override
   State<PaperDesignGallery> createState() => _PaperDesignGalleryState();
@@ -610,8 +613,9 @@ class _PaperDesignGalleryState extends State<PaperDesignGallery> {
     final designs = PaperDesignCatalog.all
         .where((design) => design.group == group)
         .toList();
+    final accent = widget.approvedColors ? _studioHeader : _studioAccent;
     return Theme(
-      data: _studioTheme(context),
+      data: _studioTheme(context, approvedColors: widget.approvedColors),
       child: Scaffold(
         body: Column(
           children: [
@@ -653,6 +657,7 @@ class _PaperDesignGalleryState extends State<PaperDesignGallery> {
                                 const SizedBox(height: 9),
                                 _DesignGroups(
                                   selected: group,
+                                  approvedColors: widget.approvedColors,
                                   onSelect: (index) =>
                                       setState(() => group = index),
                                 ),
@@ -662,7 +667,7 @@ class _PaperDesignGalleryState extends State<PaperDesignGallery> {
                                       style: TextStyle(fontSize: 13)),
                                   dense: true,
                                   value: allLists,
-                                  activeThumbColor: _studioAccent,
+                                  activeThumbColor: accent,
                                   onChanged: (value) =>
                                       setState(() => allLists = value),
                                 ),
@@ -690,9 +695,8 @@ class _PaperDesignGalleryState extends State<PaperDesignGallery> {
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(10),
                                       side: BorderSide(
-                                          color: active
-                                              ? _studioAccent
-                                              : _studioBorder),
+                                          color:
+                                              active ? accent : _studioBorder),
                                     ),
                                     color: Colors.white,
                                     clipBehavior: Clip.antiAlias,
@@ -778,10 +782,14 @@ class _PaperDesignGalleryState extends State<PaperDesignGallery> {
 }
 
 class _DesignGroups extends StatelessWidget {
-  const _DesignGroups({required this.selected, required this.onSelect});
+  const _DesignGroups(
+      {required this.selected,
+      required this.onSelect,
+      required this.approvedColors});
 
   final int selected;
   final ValueChanged<int> onSelect;
+  final bool approvedColors;
 
   @override
   Widget build(BuildContext context) {
@@ -804,14 +812,21 @@ class _DesignGroups extends StatelessWidget {
                   onPressed: () => onSelect(entry.$1),
                   style: OutlinedButton.styleFrom(
                     backgroundColor: selected == entry.$1
-                        ? const Color(0xffeadff6)
-                        : Colors.white,
-                    foregroundColor: _studioInk,
+                        ? (approvedColors
+                            ? _studioHeader
+                            : const Color(0xffeadff6))
+                        : (approvedColors
+                            ? const Color(0xffeff2ef)
+                            : Colors.white),
+                    foregroundColor: approvedColors && selected == entry.$1
+                        ? Colors.white
+                        : _studioInk,
                     minimumSize: const Size(0, 40),
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     side: BorderSide(
-                      color:
-                          selected == entry.$1 ? _studioAccent : _studioBorder,
+                      color: selected == entry.$1
+                          ? (approvedColors ? _studioHeader : _studioAccent)
+                          : _studioBorder,
                     ),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8)),

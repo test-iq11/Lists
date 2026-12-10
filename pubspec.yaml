@@ -1,7 +1,7 @@
 name: exam_lists
 description: Native Arabic school examination lists
 publish_to: 'none'
-version: 13.0.0+15
+version: 14.0.0+16
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:
@@ -30,7 +30,6 @@ flutter:
     - assets/logo.png
     - assets/app_icon.png
     - assets/paper_themes/
-    - assets/studio/
     - assets/fonts/OFL.txt
 
   fonts:

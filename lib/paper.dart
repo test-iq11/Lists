@@ -77,7 +77,7 @@ class PaperLayout {
     final logo = setting(v, 'logoSize', 16, 9, 30) * mm;
     final col = (size.width - 2 * pad) / 3;
     final line = math.max(18.0, setting(v, 'headerFont', 13, 8, 20) * 1.6);
-    final y = pad + 26 + logo + 6;
+    final y = pad + (v['show-header'] == 'off' ? 6 : 26 + logo + 6);
     metadataTop = y;
     elements = {
       'bism': Rect.fromLTWH(pad, pad, size.width - 2 * pad, 24),
@@ -103,7 +103,11 @@ class PaperLayout {
             size.width - pad - (g + 1) * col, y + i * line, width, line);
       }
     }
-    ys = [y + (page.hasSection ? 4 : 3) * line + 8];
+    ys = [
+      y +
+          (v['show-metadata'] == 'off' ? 0 : (page.hasSection ? 4 : 3) * line) +
+          8
+    ];
     for (final h in heights) {
       ys.add(ys.last + h);
     }
@@ -251,6 +255,10 @@ class PaperPainter extends CustomPainter {
     final s = layout.size, v = page.v;
     final design = PaperDesignCatalog.find(paperDesignId(v, page.t));
     final p = layout.pad;
+    final showHeader = v['show-header'] != 'off',
+        showMetadata = v['show-metadata'] != 'off';
+    final showStats = v['show-stats'] != 'off',
+        showSign = v['show-sign'] != 'off';
     final foreground = design?.ink ?? const Color(0xff111111);
     final frame = design != null
         ? design.frame
@@ -288,7 +296,7 @@ class PaperPainter extends CustomPainter {
     final boxes = layout.elements;
     final metaColors = design?.metadata;
     final metaHeight = layout.ys.first - layout.metadataTop - 5;
-    if (design != null) {
+    if (design != null && showMetadata) {
       final col = (s.width - 2 * p) / 3;
       for (int i = 0; i < 3; i++) {
         final block = Rect.fromLTWH(s.width - p - (i + 1) * col,
@@ -330,42 +338,46 @@ class PaperPainter extends CustomPainter {
           font: hf, bold: true, align: TextAlign.right, color: color);
     }
 
-    element('bism', 'بسم الله الرحمن الرحيم',
-        font: hf + 4, color: design?.bism);
-    final logoRect = layout.elementRect('logo');
-    if (design != null) {
-      final seal = logoRect.inflate(2);
-      canvas.drawOval(seal, Paint()..color = Colors.white);
-      if (design.seal.a > 0) {
-        canvas.drawOval(
-            seal,
-            Paint()
-              ..color = design.seal
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.1);
+    if (showHeader) {
+      element('bism', 'بسم الله الرحمن الرحيم',
+          font: hf + 4, color: design?.bism);
+      final logoRect = layout.elementRect('logo');
+      if (design != null) {
+        final seal = logoRect.inflate(2);
+        canvas.drawOval(seal, Paint()..color = Colors.white);
+        if (design.seal.a > 0) {
+          canvas.drawOval(
+              seal,
+              Paint()
+                ..color = design.seal
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.1);
+        }
       }
+      canvas.drawImageRect(
+          logo,
+          Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble()),
+          logoRect,
+          Paint()..filterQuality = FilterQuality.high);
     }
-    canvas.drawImageRect(
-        logo,
-        Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble()),
-        logoRect,
-        Paint()..filterQuality = FilterQuality.high);
-    final adminInk = metaColors?[0].ink;
-    final examInk = metaColors?[1].ink;
-    element('director', page.field('director'),
-        align: TextAlign.right, color: adminInk);
-    element('schoolLabel', 'إدارة مدرسة',
-        align: TextAlign.right, color: adminInk);
-    element('school', page.school, align: TextAlign.right, color: adminInk);
-    element('exam', 'قائمة امتحان ' + page.field('exam'),
-        color: design?.title ?? examInk);
-    element('year', 'للعام الدراسي ' + page.field('year'), color: examInk);
-    element('round', 'الدور (' + page.field('round') + ')', color: examInk);
-    metadata('grade', 'الصف', page.t.sourceGrade);
-    metadata('subject', 'المادة', page.t.sourceSubject);
-    metadata('date', 'التاريخ', page.dateText);
-    if (page.hasSection)
-      metadata('section', 'الشعبة', page.field('section').trim());
+    if (showMetadata) {
+      final adminInk = metaColors?[0].ink;
+      final examInk = metaColors?[1].ink;
+      element('director', page.field('director'),
+          align: TextAlign.right, color: adminInk);
+      element('schoolLabel', 'إدارة مدرسة',
+          align: TextAlign.right, color: adminInk);
+      element('school', page.school, align: TextAlign.right, color: adminInk);
+      element('exam', 'قائمة امتحان ' + page.field('exam'),
+          color: design?.title ?? examInk);
+      element('year', 'للعام الدراسي ' + page.field('year'), color: examInk);
+      element('round', 'الدور (' + page.field('round') + ')', color: examInk);
+      metadata('grade', 'الصف', page.t.sourceGrade);
+      metadata('subject', 'المادة', page.t.sourceSubject);
+      metadata('date', 'التاريخ', page.dateText);
+      if (page.hasSection)
+        metadata('section', 'الشعبة', page.field('section').trim());
+    }
 
     final roles = List.generate(page.t.cols, columnRole);
     for (final cell in page.t.cells) {
@@ -430,38 +442,46 @@ class PaperPainter extends CustomPainter {
             font: cf,
             align: j == 0
                 ? TextAlign.center
-                : v['bodyAlign'] == 'right'
-                    ? TextAlign.right
-                    : TextAlign.center,
+                : switch (v['bodyAlign']) {
+                    'right' => TextAlign.right,
+                    'end' => TextAlign.left,
+                    _ => TextAlign.center
+                  },
             color: valueInk);
       }
     }
 
     final foot = layout.footerTop;
-    if (design != null) {
+    if (showStats && design != null) {
       fill(canvas, Rect.fromLTWH(p, foot, s.width - 2 * p, 22),
           design.statBackground);
-    } else if (active('colorFoot')) {
+    } else if ((showStats || showSign) && active('colorFoot')) {
       fill(canvas, Rect.fromLTWH(p, foot, s.width - 2 * p, 48),
           shade(strength * .55));
     }
-    for (int i = 0; i < page.statistics.length; i++) {
-      final key = i == page.statistics.length - 1 ? 'stat5' : 'stat$i';
-      final tone = design?.statistics[i % design.statistics.length];
-      if (tone != null)
-        fill(canvas, layout.elementRect(key).deflate(.6), tone.fill);
-      element(key, page.statistics[i], font: ff, color: tone?.ink);
-    }
-    for (final entry in ['teacher', 'principal'].indexed) {
-      final tone = design?.signatures[entry.$1];
-      if (tone != null)
-        fill(canvas, layout.elementRect(entry.$2).deflate(.6), tone.fill);
-      final label = entry.$2 == 'teacher'
-          ? (page.t.general ? 'مرشد الصف' : 'معلم المادة')
-          : 'مدير المدرسة';
-      final value = entry.$2 == 'teacher' ? page.teacher : page.principal;
-      element(entry.$2, '$label / $value', font: ff, color: tone?.ink);
-    }
+    if (showStats)
+      for (int i = 0; i < page.statistics.length; i++) {
+        final key = i == page.statistics.length - 1 ? 'stat5' : 'stat$i';
+        final tone = design?.statistics[i % design.statistics.length];
+        if (tone != null)
+          fill(canvas, layout.elementRect(key).deflate(.6), tone.fill);
+        element(key, page.statistics[i], font: ff, color: tone?.ink);
+      }
+    if (showSign)
+      for (final entry in ['teacher', 'principal'].indexed) {
+        final tone = design?.signatures[entry.$1];
+        if (tone != null)
+          fill(canvas, layout.elementRect(entry.$2).deflate(.6), tone.fill);
+        final label = entry.$2 == 'teacher'
+            ? ((v['signatureRole'] ??
+                        (page.t.general ? 'advisor' : 'teacher')) ==
+                    'advisor'
+                ? 'مرشد الصف'
+                : 'معلم المادة')
+            : 'مدير المدرسة';
+        final value = entry.$2 == 'teacher' ? page.teacher : page.principal;
+        element(entry.$2, '$label / $value', font: ff, color: tone?.ink);
+      }
     if (page.pages > 1)
       text(canvas, 'صفحة ' + ar(page.index + 1) + ' من ' + ar(page.pages),
           Rect.fromLTWH(p, foot + 50, s.width - 2 * p, 16),
@@ -508,4 +528,67 @@ List<PaperPage> fittedPages(
   final minRow = setting(v, 'rowMin', 16, 10, 40);
   final cap = (available / minRow).floor().clamp(1, 200).toInt();
   return makePages(t, v, edits, blank: blank, capacity: cap);
+}
+
+class FullPaperPreview extends StatefulWidget {
+  final List<PaperPage> pages;
+  final ui.Image logo;
+  final ui.Image? stamp;
+  const FullPaperPreview(
+      {super.key, required this.pages, required this.logo, this.stamp});
+  @override
+  State<FullPaperPreview> createState() => _FullPaperPreviewState();
+}
+
+class _FullPaperPreviewState extends State<FullPaperPreview> {
+  int index = 0;
+  final controller = PageController();
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(
+          title: Text('معاينة ${ar(index + 1)} / ${ar(widget.pages.length)}')),
+      body: PageView.builder(
+          controller: controller,
+          itemCount: widget.pages.length,
+          onPageChanged: (i) => setState(() => index = i),
+          itemBuilder: (_, i) => LayoutBuilder(builder: (_, c) {
+                final q = widget.pages[i],
+                    p = PaperPainter(q, widget.logo, stamp: widget.stamp);
+                final s = p.layout.size;
+                final width = c.maxWidth < c.maxHeight * s.width / s.height
+                    ? c.maxWidth
+                    : c.maxHeight * s.width / s.height;
+                return InteractiveViewer(
+                    minScale: 1,
+                    maxScale: 5,
+                    child: Center(
+                        child: CustomPaint(
+                            size: Size(width, width * s.height / s.width),
+                            painter: p)));
+              })),
+      bottomNavigationBar: SafeArea(
+          child:
+              Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+        IconButton(
+            onPressed: index == 0
+                ? null
+                : () => controller.previousPage(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOut),
+            icon: const Icon(Icons.chevron_right)),
+        Text('${ar(index + 1)} من ${ar(widget.pages.length)}'),
+        IconButton(
+            onPressed: index == widget.pages.length - 1
+                ? null
+                : () => controller.nextPage(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOut),
+            icon: const Icon(Icons.chevron_left))
+      ])));
 }

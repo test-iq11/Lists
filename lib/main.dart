@@ -43,13 +43,11 @@ class Home extends StatefulWidget{const Home({super.key});@override State<Home> 
 class _HomeState extends State<Home>{final store=Store();final v=defaults();Map<String,String> edits={},rosters={};List<Map<String,dynamic>> archive=[];List<Template> templates=[];ui.Image? logo;String? error;int tab=0,destination=1,subpage=0; String teacherSearch=""; String activeSchool='default'; Map<String,dynamic> workspace={}; List<Template> originals=[]; bool batchSchedule=false; Set<String> batchFilter={}; ui.Image? stamp; final undoStack=<Map<String,String>>[],redoStack=<Map<String,String>>[];bool batch=false,all=true,includeGeneral=true,fit=true,busy=false;String progress='';int archiveIndex=0;Timer? timer;final scroll=ScrollController();final panelKey=GlobalKey(),previewKey=GlobalKey();final textControllers=<String,TextEditingController>{};
   static const channel=MethodChannel('exam_lists/files');
   Map<String,dynamic>? approvedStudioDraft;
-  String approvedStudioCatalog='[]';
   String get approvedStudioKey=>'approved-studio/'+activeSchool;
 
-  Future<void> loadApprovedStudio({required bool hasSavedDraft})async{
+  Future<void> loadApprovedStudio({required bool hasSavedDraft,bool rebuildDraft=false})async{
     if(!Platform.isAndroid)return;
-    approvedStudioCatalog=await rootBundle.loadString('assets/paper_themes/catalog.json');
-    final previous=await store.read(approvedStudioKey);
+    final previous=rebuildDraft?null:await store.read(approvedStudioKey);
     approvedStudioDraft=previous is Map?Map<String,dynamic>.from(previous):makeApprovedStudioDraft(
       templates:templates,values:v,edits:edits,rosters:rosters,hasSavedDraft:hasSavedDraft,
     );
@@ -60,13 +58,13 @@ class _HomeState extends State<Home>{final store=Store();final v=defaults();Map<
     return ApprovedStudio(
       key:ValueKey(key),
       draft:approvedStudioDraft!,
-      catalog:approvedStudioCatalog,
+      logo:logo!,
+      stamp:stamp,
       onSave:(draft)async{
         if(approvedStudioKey==key)approvedStudioDraft=draft;
         await store.write(key,draft);
       },
       onWorkspace:(){if(mounted)goHub(0);},
-      onMessage:(message){if(mounted)notice(message);},
     );
   }
   @override void initState(){super.initState();init();}
@@ -143,20 +141,21 @@ class _HomeState extends State<Home>{final store=Store();final v=defaults();Map<
  Widget homeDashboard()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Row(children:[for(final item in [('التلاميذ',rosters.values.fold<int>(0,(a,b)=>a+b.split('\n').where((x)=>x.trim().isNotEmpty).length)),('القوائم',archive.length),('المواعيد',records('schedule').length)])Expanded(child:Padding(padding:const EdgeInsets.all(3),child:card(Column(children:[Text(ar(item.$2),style:const TextStyle(fontSize:23,fontWeight:FontWeight.bold)),hint(item.$1)]),padding:const EdgeInsets.all(12))))]),const SizedBox(height:18),title('مساحة العمل'),const SizedBox(height:10),GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:10,crossAxisSpacing:10,childAspectRatio:1.45,children:[tile('الامتحان','إعداد قائمة جديدة',Icons.assignment_outlined,const Color(0xffdcece1),()=>go(1)),tile('تصميم الورقة','التنسيق والتحريك',Icons.palette_outlined,const Color(0xfff1e7d4),()=>go(1,2)),tile('مركز الطباعة','فردية وجماعية',Icons.print_outlined,const Color(0xffe2eaf7),()=>go(1,5)),tile('جدول الامتحانات','المواعيد والمواد',Icons.calendar_month,const Color(0xffe0e9f6),()=>go(2,2)),tile('إدارة التلاميذ','الأسماء والشعب',Icons.groups_outlined,const Color(0xffe9e1f2),()=>go(2,0)),tile('الإعدادات','المدارس والتفضيلات',Icons.settings_outlined,const Color(0xffe1eae8),()=>go(3))]),const SizedBox(height:14),card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[title('المفضلة وآخر قائمة'),Text('${selected.grade} — ${selected.sourceSubject}'),btn('متابعة آخر قائمة',Icons.history,()=>go(1)),btn('إضافة الحالية إلى المفضلة',Icons.star_border,(){final a=records('favorites');if(!a.any((x)=>x['id']==selected.id)){a.add({'id':selected.id,'grade':selected.grade,'subject':selected.subject});updateRecords('favorites',a);}} ,secondary:true),for(final f in records('favorites'))ListTile(title:Text('${f['grade']} — ${f['subject']}'),onTap:(){setField('grade',f['grade'] as String);setField('subject',f['subject'] as String);go(1);},trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>updateRecords('favorites',records('favorites')..removeWhere((x)=>x['id']==f['id']))))]))]);
 
  Widget management()=>subpage<0?hub('الإدارة المدرسية','إدارة البيانات والمواعيد والملفات','مساحة الإدارة','كل قسم مستقل؛ اختر الوظيفة التي تحتاجها.',Icons.groups_outlined,[('البيانات الأساسية',[0,1]),('العمل الامتحاني',[2,3,4,5])],adminItems):subScreen(adminItems[subpage],switch(subpage){0=>studentPanel(),1=>teachersPanel(),2=>schedulePanel(),3=>trackingPanel(),4=>documentsPanel(),_=>archivePanel()});
- Widget settingsPage()=>subpage<0?hub('الإعدادات','تفضيلات التطبيق والبيانات الدائمة','إعدادات قوائمي','تُحفظ الخيارات لكل مساحة مدرسة بحسب طبيعتها.',Icons.settings_outlined,[('المدرسة والبيانات',[0,1,2]),('التفضيلات والحماية',[3,4,5,6])],settingsItems,single:true):subScreen(settingsItems[subpage],switch(subpage){0=>Column(children:[field('school','اسم المدرسة'),field('director','المديرية'),field('principal','اسم المدير'),field('year','العام الدراسي')]),1=>schoolsPanel(),2=>yearsPanel(),3=>Column(children:[btn('معرض تصاميم الورقة',Icons.palette_outlined,this.openPaperDesigns),btn('فتح محرر تصميم الورقة',Icons.tune,()=>go(1,2),secondary:true),colorSettings()]),4=>appearancePanel(),5=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[hint('احتفظ بنسخة من البيانات في مكان آمن.'),btn('تنزيل نسخة احتياطية JSON',Icons.download,backup),btn('استعادة نسخة',Icons.restore,restoreBackup,secondary:true)]),_=>const Text('قوائمي — الإصدار ١٣\nقوائم مدرسية محلية بدون اتصال. القوالب الأصلية محفوظة ويمكن استعادتها.')});
+ Widget settingsPage()=>subpage<0?hub('الإعدادات','تفضيلات التطبيق والبيانات الدائمة','إعدادات قوائمي','تُحفظ الخيارات لكل مساحة مدرسة بحسب طبيعتها.',Icons.settings_outlined,[('المدرسة والبيانات',[0,1,2]),('التفضيلات والحماية',[3,4,5,6])],settingsItems,single:true):subScreen(settingsItems[subpage],switch(subpage){0=>Column(children:[field('school','اسم المدرسة'),field('director','المديرية'),field('principal','اسم المدير'),field('year','العام الدراسي')]),1=>schoolsPanel(),2=>yearsPanel(),3=>Column(children:[btn('معرض تصاميم الورقة',Icons.palette_outlined,this.openPaperDesigns),btn('فتح محرر تصميم الورقة',Icons.tune,()=>go(1,2),secondary:true),colorSettings()]),4=>appearancePanel(),5=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[hint('احتفظ بنسخة من البيانات في مكان آمن.'),btn('تنزيل نسخة احتياطية JSON',Icons.download,backup),btn('استعادة نسخة',Icons.restore,restoreBackup,secondary:true)]),_=>const Text('قوائمي — الإصدار ١٤\nقوائم مدرسية محلية بدون اتصال. القوالب الأصلية محفوظة ويمكن استعادتها.')});
  Future<String?> ask(String title,{String initial='',String hintText=''})async{final c=TextEditingController(text:initial);final r=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:TextField(controller:c,autofocus:true,decoration:InputDecoration(hintText:hintText)),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('حفظ'))]));c.dispose();return r;}
  Future<Uint8List?> pick(List<String> extensions)async{final r=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:extensions,withData:true);return r?.files.single.bytes;}
  Future<void> saveBytes(String name,String mime,Uint8List bytes)async{try{final ok=await _HomeState.channel.invokeMethod<bool>('save',{'name':name,'mime':mime,'bytes':bytes});if(ok==true&&mounted)notice('تم حفظ الملف');}catch(e){if(mounted)notice('تعذر الحفظ: $e');}}
  Map<String,dynamic> snapshot()=>{'values':Map.of(v),'edits':Map.of(edits),'rosters':Map.of(rosters),'archive':List.of(archive),if(approvedStudioDraft!=null)'approvedStudio':approvedStudioDraft,'workspace':Map.of(workspace)..remove('schools')..remove('profiles')};
- Future<void> backup()async{await saveBytes('قوائمي-نسخة-احتياطية.json','application/json',Uint8List.fromList(utf8.encode(jsonEncode({'version':13,...snapshot(),'workspace':workspace}))));}
+ Future<void> backup()async{await saveBytes('قوائمي-نسخة-احتياطية.json','application/json',Uint8List.fromList(utf8.encode(jsonEncode({'version':14,...snapshot(),'workspace':workspace}))));}
  Future<void> restoreBackup()async{try{final b=await pick(['json']);if(b==null||!mounted)return;final data=Map<String,dynamic>.from(jsonDecode(utf8.decode(b)) as Map);if(data['values'] is! Map||data['rosters'] is! Map)throw const FormatException('نسخة غير صالحة');final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('استعادة البيانات الحالية؟'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('استعادة'))]));if(yes!=true||!mounted)return;await loadSnapshot(data,replaceWorkspace:true);notice('تمت الاستعادة');}catch(e){if(mounted)notice('تعذر الاستعادة: $e');}}
  Future<void> loadSnapshot(Map<String,dynamic> data,{bool replaceWorkspace=false})async{refresh((){v..clear()..addAll(defaults())..addAll(Map<String,String>.from(data['values'] as Map? ?? {}));edits=Map<String,String>.from(data['edits'] as Map? ?? {});rosters=Map<String,String>.from(data['rosters'] as Map? ?? {});archive=(data['archive'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();if(replaceWorkspace){workspace=Map<String,dynamic>.from(data['workspace'] as Map? ?? {});activeSchool=workspace['activeSchool'] as String? ?? 'default';}else{final schools=workspace['schools'],profiles=workspace['profiles'],dark=workspace['dark'],theme=workspace['theme'];workspace=Map<String,dynamic>.from(data['workspace'] as Map? ?? {})..addAll({'schools':schools,'profiles':profiles,'activeSchool':activeSchool,'dark':dark,'theme':theme});}applyCustomTemplates();ensureSubject();syncControllers();appTheme.value=workspace['theme']=='system'?ThemeMode.system:workspace['dark']==true?ThemeMode.dark:ThemeMode.light;batch=false;undoStack.clear();redoStack.clear();});await decodeStamp();if(mounted)refresh((){});await store.write('draft',{'values':v,'edits':edits});await store.write('rosters',rosters);await store.write('archive',archive);await saveWorkspace();
  if(Platform.isAndroid){
    final restored=data['approvedStudio'];
-   if(restored is Map&&restored['lists'] is List&&(restored['lists'] as List).isNotEmpty){
-     await store.write(approvedStudioKey,restored);
-   }
-   await loadApprovedStudio(hasSavedDraft:data['values'] is Map);
+   final hasStudio=restored is Map&&restored['lists'] is List;
+   if(hasStudio)await store.write(approvedStudioKey,restored);
+   final restoreLegacy=replaceWorkspace&&!hasStudio;
+   await loadApprovedStudio(hasSavedDraft:data['values'] is Map,rebuildDraft:restoreLegacy);
+   if(restoreLegacy)await store.write(approvedStudioKey,approvedStudioDraft!);
    if(mounted)refresh((){});
  }
 }
