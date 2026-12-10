@@ -5,6 +5,7 @@ import 'model.dart';
 import 'paper_designs.dart';
 
 const mm = 96 / 25.4;
+const paperFontFamily = 'StudioArabic';
 Size paperSize(Map<String, String> v) {
   final a3 = v['size'] == 'A3', land = v['orientation'] == 'landscape';
   final w = (a3 ? 277 : 190) * mm, h = (a3 ? 400 : 277) * mm;
@@ -58,7 +59,11 @@ class PaperLayout {
       final tp = TextPainter(
           text: TextSpan(
               text: ar(cell.label),
-              style: TextStyle(fontSize: hf, fontWeight: FontWeight.bold)),
+              style: TextStyle(
+                  fontFamily: paperFontFamily,
+                  fontFamilyFallback: const ['Roboto'],
+                  fontSize: hf,
+                  fontWeight: FontWeight.bold)),
           textDirection: TextDirection.rtl)
         ..layout(
             maxWidth:
@@ -185,6 +190,8 @@ class PaperPainter extends CustomPainter {
         text: TextSpan(
             text: ar(s),
             style: TextStyle(
+                fontFamily: paperFontFamily,
+                fontFamilyFallback: const ['Roboto'],
                 color: color,
                 fontSize: f,
                 fontWeight: bold ? FontWeight.bold : FontWeight.normal,

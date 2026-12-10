@@ -19,13 +19,88 @@ extension PaperStudio on _HomeState {
             selected: selectedValue),
       );
 
+  Widget listEditorScreen() => ListEditorScreen(
+        key: ValueKey(selected.id),
+        pages: pages,
+        logo: logo!,
+        stamp: stamp,
+        requestedPages: pageCount(paperValuesFor(selected), selected),
+        progress: busy ? progress : null,
+        onDesigns: openPaperDesigns,
+        onAddRow: insertRow,
+        onAddColumn: addColumn,
+        onEditCells: selectStudioCell,
+        onEditCell: edit,
+        onPaperCount: choosePageCount,
+        onAction: runStudioAction,
+      );
+
+  void runStudioAction(StudioAction action) {
+    switch (action) {
+      case StudioAction.home:
+        goHub(0);
+      case StudioAction.details:
+        go(1, 8);
+      case StudioAction.newList:
+        unawaited(createPaperList());
+      case StudioAction.paperOptions:
+        go(1, 2);
+      case StudioAction.printCenter:
+        go(1, 5);
+      case StudioAction.print:
+        unawaited(export('print'));
+      case StudioAction.pdf:
+        unawaited(export('pdf'));
+      case StudioAction.word:
+        unawaited(export('word'));
+      case StudioAction.excel:
+        unawaited(export('excel'));
+      case StudioAction.save:
+        unawaited(saveArchive());
+    }
+  }
+
+  Future<void> selectStudioCell(PaperPage page) async {
+    final rows = List.generate(page.end - page.start, (i) => page.start + i);
+    if (rows.isEmpty) return;
+    final row = await studioChoice<int>(
+      'صف التلميذ',
+      rows,
+      [
+        for (final at in rows)
+          'الصف ' +
+              ar(at + 1) +
+              (page.value(at, page.t.nameCol).isEmpty
+                  ? ''
+                  : ' · ' + page.value(at, page.t.nameCol)),
+      ],
+    );
+    if (row == null || !mounted) return;
+    final columns = List.generate(page.t.cols - 1, (i) => i + 1);
+    final column = await studioChoice<int>(
+      'الخلية',
+      columns,
+      [
+        for (final at in columns)
+          page.t.cells
+              .where((cell) =>
+                  cell.x <= at &&
+                  cell.x + cell.span > at &&
+                  cell.label.isNotEmpty)
+              .map((cell) => cell.label)
+              .join(' / '),
+      ],
+    );
+    if (column != null && mounted) await edit(page, row, column);
+  }
+
   Future<void> openPaperDesigns() async {
     final template = selected;
     final current = paperDesignId(v, template);
     if (logo == null) return;
     final choice = await Navigator.of(context).push<(String, bool)>(
       MaterialPageRoute(
-          builder: (_) => _PaperDesignGallery(
+          builder: (_) => PaperDesignGallery(
                 template: template,
                 values: Map.of(v),
                 logo: logo!,
@@ -248,127 +323,5 @@ extension PaperStudio on _HomeState {
       batch = false;
     });
     if (await saveTemplateStructure() && mounted) go(1, 0);
-  }
-}
-
-class _PaperDesignGallery extends StatefulWidget {
-  const _PaperDesignGallery(
-      {required this.template,
-      required this.values,
-      required this.logo,
-      required this.current});
-  final Template template;
-  final Map<String, String> values;
-  final ui.Image logo;
-  final String current;
-  @override
-  State<_PaperDesignGallery> createState() => _PaperDesignGalleryState();
-}
-
-class _PaperDesignGalleryState extends State<_PaperDesignGallery> {
-  late int group = PaperDesignCatalog.find(widget.current)?.group ?? 0;
-  bool allLists = false;
-
-  PaperPage sample(String id) {
-    final values = Map<String, String>.of(widget.values)
-      ..['design|' + widget.template.id] = id
-      ..['section'] = ''
-      ..['size'] = 'A4'
-      ..['orientation'] = 'portrait';
-    return PaperPage(widget.template, values, {}, false, 0, 15, 0, 1, const []);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final styles =
-        PaperDesignCatalog.all.where((design) => design.group == group);
-    return Scaffold(
-      appBar: AppBar(title: const Text('تصاميم الورقة')),
-      body: SafeArea(
-          child: CustomScrollView(slivers: [
-        SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            sliver: SliverToBoxAdapter(
-                child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('٣٠ تصميمًا للترويسة والجدول والتذييل',
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 5),
-                Text(
-                    'اختر تصميمًا للمعاينة والطباعة مع الاحتفاظ بأعمدة القائمة وصفوفها.',
-                    style: TextStyle(color: colors.onSurfaceVariant)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 6, children: [
-                  for (final label in const [
-                    'الأنماط المدرسية',
-                    'الأساليب البصرية',
-                    'الترويسات المنحنية'
-                  ].indexed)
-                    ChoiceChip(
-                        label: Text(label.$2),
-                        selected: group == label.$1,
-                        onSelected: (_) => setState(() => group = label.$1)),
-                ]),
-                SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('تطبيق على جميع القوائم'),
-                    value: allLists,
-                    onChanged: (value) => setState(() => allLists = value)),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.pop(context, ('', allLists)),
-                  icon: const Icon(Icons.restore),
-                  label: const Text('التنسيق الأصلي / الألوان اليدوية'),
-                ),
-              ],
-            ))),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 220,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: .58,
-            ),
-            delegate: SliverChildListDelegate([
-              for (final design in styles)
-                Material(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(16),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => Navigator.pop(context, (design.id, allLists)),
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(children: [
-                        Expanded(child: LayoutBuilder(builder: (context, box) {
-                          final width =
-                              math.min(box.maxWidth, box.maxHeight * 190 / 277);
-                          return Center(
-                              child: CustomPaint(
-                            size: Size(width, width * 277 / 190),
-                            painter:
-                                PaperPainter(sample(design.id), widget.logo),
-                          ));
-                        })),
-                        const SizedBox(height: 5),
-                        Text(design.name,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis),
-                        if (widget.current == design.id)
-                          Icon(Icons.check_circle,
-                              color: colors.primary, size: 16),
-                      ]),
-                    ),
-                  ),
-                ),
-            ]),
-          ),
-        ),
-      ])),
-    );
   }
 }

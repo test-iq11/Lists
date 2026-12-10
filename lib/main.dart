@@ -4,7 +4,6 @@ import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +16,7 @@ import 'model.dart';
 import 'paper.dart';
 import 'paper_designs.dart';
 import 'list_edits.dart';
+import 'studio_interface.dart';
 import 'exports.dart';
 part 'workspace.dart';
 part 'choice_sheet.dart';
@@ -38,7 +38,7 @@ class Store{Database? db;Future<void> init()async{db=await openDatabase('${await
 }
 class ArabicDigits extends TextInputFormatter{@override TextEditingValue formatEditUpdate(TextEditingValue oldValue,TextEditingValue newValue)=>newValue.copyWith(text:ar(newValue.text));}
 class Home extends StatefulWidget{const Home({super.key});@override State<Home> createState()=>_HomeState();}
-class _HomeState extends State<Home>{final store=Store();final v=defaults();Map<String,String> edits={},rosters={};List<Map<String,dynamic>> archive=[];List<Template> templates=[];ui.Image? logo;String? error;int tab=0,destination=0,subpage=-1; String teacherSearch=""; String activeSchool='default'; Map<String,dynamic> workspace={}; List<Template> originals=[]; bool batchSchedule=false; Set<String> batchFilter={}; ui.Image? stamp; final undoStack=<Map<String,String>>[],redoStack=<Map<String,String>>[];bool batch=false,all=true,includeGeneral=true,fit=true,busy=false;String progress='';int archiveIndex=0;Timer? timer;final scroll=ScrollController();final panelKey=GlobalKey(),previewKey=GlobalKey();final textControllers=<String,TextEditingController>{};
+class _HomeState extends State<Home>{final store=Store();final v=defaults();Map<String,String> edits={},rosters={};List<Map<String,dynamic>> archive=[];List<Template> templates=[];ui.Image? logo;String? error;int tab=0,destination=1,subpage=0; String teacherSearch=""; String activeSchool='default'; Map<String,dynamic> workspace={}; List<Template> originals=[]; bool batchSchedule=false; Set<String> batchFilter={}; ui.Image? stamp; final undoStack=<Map<String,String>>[],redoStack=<Map<String,String>>[];bool batch=false,all=true,includeGeneral=true,fit=true,busy=false;String progress='';int archiveIndex=0;Timer? timer;final scroll=ScrollController();final panelKey=GlobalKey(),previewKey=GlobalKey();final textControllers=<String,TextEditingController>{};
   static const channel=MethodChannel('exam_lists/files');
   @override void initState(){super.initState();init();}
   Future<void> init()async{try{final data=jsonDecode(await rootBundle.loadString('assets/templates.json')) as List;templates=data.map((e)=>Template(Map<String,dynamic>.from(e as Map))).toList();final bytes=await rootBundle.load('assets/logo.png');final codec=await ui.instantiateImageCodec(bytes.buffer.asUint8List());logo=(await codec.getNextFrame()).image;codec.dispose();originals=List.of(templates);await PaperDesignCatalog.load();await store.init();final saved=await store.read('draft');if(saved is Map){v.addAll(Map<String,String>.from(saved['values'] as Map? ?? {}));edits=Map<String,String>.from(saved['edits'] as Map? ?? {});}rosters=Map<String,String>.from(await store.read('rosters') as Map? ?? {});archive=(await store.read('archive') as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();await initWorkspace();final oldRoster=Map<String,String>.of(rosters);for(final e in oldRoster.entries){if(e.key.split('|').length==2){rosters.putIfAbsent('${v['year']}|${e.key}',()=>e.value);rosters.remove(e.key);}}await store.write('rosters',rosters);if(workspace['remember']==false){v['grade']=grades.first;v['section']='';v['subject']='';}if(!grades.contains(v['grade']))v['grade']=grades.first;ensureSubject();if(workspace['remember']==false){v['names']=rosters[rosterKey(v)]??'';assignTeacher();}if(mounted)setState((){});}catch(e){if(mounted)setState(()=>error=e.toString());}}
@@ -81,6 +81,8 @@ class _HomeState extends State<Home>{final store=Store();final v=defaults();Map<
   @override Widget build(BuildContext context){
  if(error!=null)return Scaffold(body:Center(child:Text('تعذر فتح التطبيق: $error')));
  if(logo==null||templates.isEmpty)return const Scaffold(body:Center(child:CircularProgressIndicator()));
+ if(destination==1&&subpage==0)return this.listEditorScreen();
+ if(destination==1&&subpage==8)return StudioDetailsScreen(form:group(),onBack:()=>go(1,0));
  return Scaffold(bottomNavigationBar:NavigationBar(selectedIndex:destination,onDestinationSelected:goHub,destinations:const [NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'الرئيسية'),NavigationDestination(icon:Icon(Icons.description_outlined),label:'القوائم'),NavigationDestination(icon:Icon(Icons.groups_outlined),label:'الإدارة'),NavigationDestination(icon:Icon(Icons.settings_outlined),label:'الإعدادات')]),body:SafeArea(child:Stack(children:[SingleChildScrollView(controller:scroll,padding:const EdgeInsets.fromLTRB(16,16,16,24),child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1480),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[if(destination==0)...[hero(),const SizedBox(height:16),homeDashboard()]else if(destination==1)listsPage()else if(destination==2)management()else settingsPage()])))),if(busy)Positioned.fill(child:ColoredBox(color:const Color(0x66000000),child:Center(child:Card(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const CircularProgressIndicator(),const SizedBox(height:16),Text(progress)]))))))])));
  }
 
@@ -105,7 +107,7 @@ class _HomeState extends State<Home>{final store=Store();final v=defaults();Map<
    ...indexed.values.where((template)=>!grades.contains(template.grade)),
   ];
  }
- void go(int d,[int t=0]){refresh((){destination=d;tab=d==1?t:tab;subpage=d==1?t:d==2?t:-1;if(d==1&&t==0){batch=false;batchSchedule=false;}});if(scroll.hasClients)scroll.jumpTo(0);}
+ void go(int d,[int t=0]){refresh((){destination=d;tab=d==1?(t==8?0:t):tab;subpage=d==1?t:d==2?t:-1;if(d==1&&t==0){batch=false;batchSchedule=false;}});if(scroll.hasClients)scroll.jumpTo(0);}
  void goHub(int d){refresh((){destination=d;subpage=-1;});if(scroll.hasClients)scroll.jumpTo(0);}
  void openSection(int n){refresh((){subpage=n;if(destination==1&&n<6){tab=n;if(n==0){batch=false;batchSchedule=false;}}});if(scroll.hasClients)scroll.jumpTo(0);}
  Widget tile(String label,String desc,IconData icon,Color color,VoidCallback action)=>Material(color:color,borderRadius:BorderRadius.circular(23),child:InkWell(onTap:action,borderRadius:BorderRadius.circular(23),child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(icon,color:green,size:28),const Spacer(),Text(label,style:const TextStyle(color:ink,fontSize:15,fontWeight:FontWeight.bold)),Text(desc,style:const TextStyle(color:muted,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis)]))));
