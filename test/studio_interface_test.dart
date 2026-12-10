@@ -116,7 +116,20 @@ void main() {
     expect(find.text('تصاميم القوائم'), findsOneWidget);
     expect(find.text('اختر تصميم الورقة'), findsOneWidget);
 
-    await tester.tap(find.text('الترويسات المنحنية'));
+    for (final width in [390.0, 320.0]) {
+      tester.view.physicalSize = Size(width, 840);
+      await tester.pumpAndSettle();
+      final tabs = ['الأنماط', 'الأساليب', 'الترويسة']
+          .map((label) => tester.getCenter(find.text(label)))
+          .toList();
+      expect(tabs.map((position) => position.dy).toSet(), hasLength(1));
+      expect(tabs[0].dx, greaterThan(tabs[1].dx));
+      expect(tabs[1].dx, greaterThan(tabs[2].dx));
+      expect(tester.takeException(), isNull);
+    }
+    tester.view.physicalSize = const Size(390, 840);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الترويسة'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('موجة المحيط'));
     await tester.pumpAndSettle();

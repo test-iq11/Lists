@@ -651,25 +651,10 @@ class _PaperDesignGalleryState extends State<PaperDesignGallery> {
                                       fontWeight: FontWeight.w700),
                                 ),
                                 const SizedBox(height: 9),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 3,
-                                  children: [
-                                    for (final name in const [
-                                      'الأنماط المدرسية',
-                                      'الأساليب البصرية',
-                                      'الترويسات المنحنية'
-                                    ].indexed)
-                                      ChoiceChip(
-                                        label: Text(name.$2),
-                                        labelStyle: _actionText,
-                                        selected: group == name.$1,
-                                        selectedColor: const Color(0xffeadff6),
-                                        backgroundColor: Colors.white,
-                                        onSelected: (_) =>
-                                            setState(() => group = name.$1),
-                                      ),
-                                  ],
+                                _DesignGroups(
+                                  selected: group,
+                                  onSelect: (index) =>
+                                      setState(() => group = index),
                                 ),
                                 SwitchListTile(
                                   contentPadding: EdgeInsets.zero,
@@ -788,6 +773,58 @@ class _PaperDesignGalleryState extends State<PaperDesignGallery> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DesignGroups extends StatelessWidget {
+  const _DesignGroups({required this.selected, required this.onSelect});
+
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = [
+      ('الأنماط', 'الأنماط المدرسية'),
+      ('الأساليب', 'الأساليب البصرية'),
+      ('الترويسة', 'الترويسات المنحنية'),
+    ];
+    return Row(
+      key: const ValueKey('studio-design-groups'),
+      children: [
+        for (final entry in labels.indexed) ...[
+          if (entry.$1 > 0) const SizedBox(width: 6),
+          Expanded(
+            child: Semantics(
+              selected: selected == entry.$1,
+              child: Tooltip(
+                message: entry.$2.$2,
+                child: OutlinedButton(
+                  onPressed: () => onSelect(entry.$1),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: selected == entry.$1
+                        ? const Color(0xffeadff6)
+                        : Colors.white,
+                    foregroundColor: _studioInk,
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    side: BorderSide(
+                      color:
+                          selected == entry.$1 ? _studioAccent : _studioBorder,
+                    ),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
+                    textStyle: _actionText,
+                  ),
+                  child: Text(entry.$2.$1,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
