@@ -11,6 +11,7 @@ fi
 activity=android/app/src/main/kotlin/com/school/exam_lists/MainActivity.kt
 mkdir -p "$(dirname "$activity")"
 cp tool/MainActivity.kt "$activity"
+cp tool/StudioPlatformView.kt "$(dirname "$activity")/"
 python3 - <<'PY'
 from pathlib import Path
 p=Path('android/app/src/main/AndroidManifest.xml')

@@ -13,6 +13,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "exam_lists/approved-studio",
+            StudioViewFactory(this, flutterEngine.dartExecutor.binaryMessenger)
+        )
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "exam_lists/files")
             .setMethodCallHandler { call, result ->
                 if (call.method != "save") { result.notImplemented(); return@setMethodCallHandler }
