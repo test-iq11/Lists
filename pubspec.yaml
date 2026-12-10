@@ -1,7 +1,7 @@
 name: exam_lists
 description: Native Arabic school examination lists
 publish_to: 'none'
-version: 14.0.1+17
+version: 15.0.0+18
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:

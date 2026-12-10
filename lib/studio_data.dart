@@ -149,6 +149,23 @@ Map<String, dynamic> makeApprovedStudioDraft({
 }
 
 const studioMaxRows = 200;
+const studioMaxCopies = 50;
+
+int studioCopyCount(Object? value) =>
+    (int.tryParse(en('$value')) ?? 1).clamp(1, studioMaxCopies);
+
+void migrateStudioPrintSettings(Map<String, dynamic> draft) {
+  if (draft['printSettingsVersion'] == 2) return;
+  final legacyCopies = studioCopyCount(draft['copies']);
+  for (final item in (draft['lists'] as List).cast<Map<String, dynamic>>()) {
+    final oldPageCount = int.tryParse(en('${item['pages']}'));
+    item['printCopies'] =
+        legacyCopies > 1 ? legacyCopies : studioCopyCount(oldPageCount);
+    item['pages'] = 'auto';
+  }
+  draft.remove('copies');
+  draft['printSettingsVersion'] = 2;
+}
 
 class StudioList {
   StudioList(this.data);
@@ -165,6 +182,7 @@ class StudioList {
       norm(title) == 'النتائج العامة';
   String get style => text('paperStyle');
   int? get requestedPages => int.tryParse(text('pages'))?.clamp(1, 50);
+  int get copies => studioCopyCount(data['printCopies']);
   String text(String key) => data[key]?.toString() ?? '';
 
   List<Map<String, dynamic>> get rows =>
@@ -387,7 +405,8 @@ class StudioList {
   }
 
   Map<String, String> paperValues(
-      Template template, String size, String orientation) {
+      Template template, String size, String orientation,
+      {PaperMargins margins = const PaperMargins()}) {
     final fields = columns;
     final weights = fields
         .map((field) => (field['width'] as num?)?.toDouble() ?? 12)
@@ -404,7 +423,7 @@ class StudioList {
         ])
           key: text(key),
         for (final key in ['year', 'exam', 'round'])
-          if (text(key).isNotEmpty) key: text(key),
+          if (data.containsKey(key)) key: text(key),
         'grade': template.grade,
         'subject': title,
         'signatureRole': isPrimary ? 'advisor' : 'teacher',
@@ -413,6 +432,7 @@ class StudioList {
             : text('teacher'),
         'size': size,
         'orientation': orientation,
+        ...margins.toPaper(),
         'count': '${rows.length}',
         'paperPages': text('pages'),
         'paperDesign': style,
@@ -426,9 +446,10 @@ class StudioList {
       });
   }
 
-  List<PaperPage> pages(String size, String orientation) {
+  List<PaperPage> pages(String size, String orientation,
+      {PaperMargins margins = const PaperMargins()}) {
     final current = template;
-    final values = paperValues(current, size, orientation);
+    final values = paperValues(current, size, orientation, margins: margins);
     final prefix = listKey(values);
     final fields = columns;
     final edits = <String, String>{};
@@ -458,3 +479,15 @@ class StudioList {
 List<StudioList> studioListsForGrade(
         Iterable<StudioList> lists, String grade) =>
     lists.where((list) => list.grade == grade).toList();
+
+List<PaperPage> studioPrintPages(Iterable<StudioList> lists, String size,
+        String orientation, PaperMargins margins) =>
+    [
+      for (final list in lists)
+        ..._repeatSheets(
+            list.pages(size, orientation, margins: margins), list.copies),
+    ];
+
+Iterable<PaperPage> _repeatSheets(List<PaperPage> pages, int copies) sync* {
+  for (var index = 0; index < copies; index++) yield* pages;
+}

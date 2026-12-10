@@ -1,5 +1,12 @@
 part of 'approved_studio.dart';
 
+class _ColumnTitle {
+  _ColumnTitle(this.text);
+  String text;
+}
+
+enum _ListCommand { open, create, delete }
+
 extension ApprovedStudioForms on _ApprovedStudioState {
   Future<T?> studioDialog<T>({required WidgetBuilder builder}) => showDialog<T>(
         context: context,
@@ -41,6 +48,75 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                     child: const Text('حفظ')),
               ],
             ));
+  }
+
+  Future<void> setCopies(StudioList list, int count) async {
+    final value = count == 3
+        ? await askNumber('عدد نسخ القائمة', 'عدد النسخ الكاملة',
+            math.max(3, list.copies), 3, studioMaxCopies)
+        : count;
+    if (mounted && value != null)
+      await change(() => list.data['printCopies'] = value);
+  }
+
+  Future<void> editMargins() async {
+    final form = GlobalKey<FormState>();
+    final values = margins.toJson();
+    final saved = await studioDialog<bool>(
+        builder: (dialog) => AlertDialog(
+              title: const Text('هوامش الطباعة بالملّيمتر'),
+              content: Form(
+                  key: form,
+                  child: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    for (final (edge, label) in [
+                      (PaperEdge.top, 'أعلى'),
+                      (PaperEdge.bottom, 'أسفل'),
+                      (PaperEdge.right, 'يمين'),
+                      (PaperEdge.left, 'يسار')
+                    ])
+                      Padding(
+                          padding: const EdgeInsets.only(bottom: 9),
+                          child: TextFormField(
+                            key: ValueKey('print-margin-${edge.name}'),
+                            initialValue: ar(values[edge.name]!
+                                .toString()
+                                .replaceFirst(RegExp(r'\.0$'), '')),
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: InputDecoration(
+                                labelText: label, suffixText: 'مم'),
+                            validator: (text) {
+                              final value = double.tryParse(
+                                  en(text?.trim() ?? '').replaceAll('٫', '.'));
+                              if (value == null ||
+                                  !value.isFinite ||
+                                  value < 0 ||
+                                  value > PaperMargins.maxMillimeters) {
+                                return 'أدخل هامشًا من ٠ إلى ${ar(PaperMargins.maxMillimeters.toInt())} مم';
+                              }
+                              values[edge.name] = value;
+                              return null;
+                            },
+                          )),
+                    const Text(
+                        'القيمة ٠ تصل بالتصميم إلى حافة ملف PDF. تتطلب الطباعة حتى الحافة طابعة تدعمها.',
+                        style: TextStyle(fontSize: 12)),
+                  ]))),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('إلغاء')),
+                FilledButton(
+                    onPressed: () {
+                      if (form.currentState!.validate())
+                        Navigator.pop(dialog, true);
+                    },
+                    child: const Text('حفظ الهوامش')),
+              ],
+            ));
+    if (mounted && saved == true)
+      await change(() => draft['printMargins'] = values);
   }
 
   Future<void> setPageCount(StudioList list, int? count) async {
@@ -121,7 +197,7 @@ extension ApprovedStudioForms on _ApprovedStudioState {
             ));
     if (!mounted || add != true || !list.insertRows(position, count)) return;
     await change(() {
-      final pages = list.pages(size, orientation);
+      final pages = pagesFor(list);
       pageIndex = math.max(
           0,
           pages.indexWhere(
@@ -251,12 +327,29 @@ extension ApprovedStudioForms on _ApprovedStudioState {
         'school',
         'director',
         'teacher',
-        'principal'
+        'principal',
+        'year',
+        'exam',
+        'round'
       ])
-        key: list?.text(key) ?? '',
+        key: list?.text(key) ??
+            (draft['examFile'] as Map?)?[key]?.toString() ??
+            (['year', 'exam', 'round'].contains(key) ? defaults()[key]! : ''),
     };
     var chosenGrade = list?.grade ?? grade;
     var total = list?.rows.length ?? 29;
+    const maxColumns = 40;
+    final titles = [
+      for (final title in [
+        'ت',
+        'اسم التلميذ',
+        'رقم القيد',
+        'الدرجة',
+        'الملاحظات'
+      ])
+        _ColumnTitle(title)
+    ];
+    var columnCount = titles.length;
     final primary = list?.isPrimary ?? false;
     String? after;
     final flags = {
@@ -353,10 +446,110 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                                       onChanged: (value) => after = value,
                                     ),
                                     const SizedBox(height: 9),
+                                    TextFormField(
+                                      key: const ValueKey(
+                                          'approved-column-count'),
+                                      initialValue: ar(columnCount),
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                          labelText: 'عدد الأعمدة',
+                                          helperText: 'يشمل عمود التسلسل'),
+                                      onChanged: (text) {
+                                        final entered =
+                                            int.tryParse(en(text.trim()));
+                                        if (entered == null ||
+                                            entered < 1 ||
+                                            entered > maxColumns) return;
+                                        refresh(() {
+                                          while (titles.length < entered) {
+                                            titles.add(_ColumnTitle(''));
+                                          }
+                                          columnCount = entered;
+                                        });
+                                      },
+                                      validator: (text) {
+                                        final entered = int.tryParse(
+                                            en(text?.trim() ?? ''));
+                                        return entered == null ||
+                                                entered < 1 ||
+                                                entered > maxColumns
+                                            ? 'أدخل عددًا من ١ إلى ${ar(maxColumns)}'
+                                            : null;
+                                      },
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text('عناوين الأعمدة من اليمين',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w700)),
+                                    const SizedBox(height: 6),
+                                    for (var index = 0;
+                                        index < columnCount;
+                                        index++)
+                                      Padding(
+                                          key: ObjectKey(titles[index]),
+                                          padding:
+                                              const EdgeInsets.only(bottom: 7),
+                                          child: Row(children: [
+                                            Expanded(
+                                                child: TextFormField(
+                                              key: ValueKey(
+                                                  'approved-column-title-$index'),
+                                              initialValue: titles[index].text,
+                                              decoration: InputDecoration(
+                                                  labelText:
+                                                      'عنوان العمود ${ar(index + 1)}'),
+                                              onChanged: (value) =>
+                                                  titles[index].text = value,
+                                              validator: (value) =>
+                                                  value == null ||
+                                                          value.trim().isEmpty
+                                                      ? 'أدخل عنوان العمود'
+                                                      : null,
+                                            )),
+                                            if (index > 0) ...[
+                                              IconButton(
+                                                  tooltip: 'تقديم العمود',
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  onPressed: index > 1
+                                                      ? () => refresh(() {
+                                                            final item =
+                                                                titles.removeAt(
+                                                                    index);
+                                                            titles.insert(
+                                                                index - 1,
+                                                                item);
+                                                          })
+                                                      : null,
+                                                  icon: const Icon(
+                                                      Icons.keyboard_arrow_up)),
+                                              IconButton(
+                                                  tooltip: 'تأخير العمود',
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  onPressed: index + 1 <
+                                                          columnCount
+                                                      ? () => refresh(() {
+                                                            final item =
+                                                                titles.removeAt(
+                                                                    index);
+                                                            titles.insert(
+                                                                index + 1,
+                                                                item);
+                                                          })
+                                                      : null,
+                                                  icon: const Icon(Icons
+                                                      .keyboard_arrow_down)),
+                                            ],
+                                          ])),
+                                    const SizedBox(height: 6),
                                   ],
                                   for (final (key, label) in [
                                     ('section', 'الشعبة (اختيارية)'),
                                     ('date', 'التاريخ'),
+                                    ('year', 'العام الدراسي'),
+                                    ('exam', 'نوع الامتحان'),
+                                    ('round', 'الدور'),
                                     ('school', 'المدرسة'),
                                     ('director', 'المديرية'),
                                     if (!primary) ('teacher', 'المعلّم'),
@@ -414,12 +607,33 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                 )));
     if (!mounted || accepted != true) return;
     await change(() {
-      final template = current;
+      final selectedTitles =
+          titles.take(columnCount).map((item) => item.text.trim()).toList();
+      final nameColumn =
+          selectedTitles.indexWhere((title) => title.contains('اسم'), 1);
+      final codeColumn =
+          selectedTitles.indexWhere((title) => title == 'رقم القيد', 1);
       final target = list ??
           StudioList({
             'id': 'native-${DateTime.now().microsecondsSinceEpoch}',
-            'source': template?.data['source'],
-            'customColumns': template?.columns,
+            'customColumns': [
+              for (final (index, title) in selectedTitles.indexed)
+                {
+                  'key': index == 0
+                      ? 'sequence'
+                      : index == nameColumn
+                          ? 'name'
+                          : index == codeColumn
+                              ? 'code'
+                              : 'column-$index',
+                  'label': title,
+                  'width': index == 0
+                      ? 6
+                      : index == nameColumn
+                          ? 30
+                          : 14,
+                }
+            ],
             'students': <Map<String, dynamic>>[],
             'pages': 'auto',
             'density': 'standard',
@@ -576,42 +790,124 @@ extension ApprovedStudioForms on _ApprovedStudioState {
 
   Future<void> manageLists() async {
     final items = visibleLists;
-    final result = await showModalBottomSheet<(StudioList, bool)>(
+    final open = current;
+    final result = await showModalBottomSheet<(_ListCommand, StudioList?)>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (sheet) => Column(children: [
-        ListTile(
-            title: Text('قوائم الصف $grade'),
-            trailing: IconButton(
-              tooltip: 'إضافة قائمة',
-              icon: const Icon(Icons.add),
-              onPressed: () {
-                Navigator.pop(sheet);
-                editList();
-              },
-            )),
-        Expanded(
-            child: ListView(children: [
-          for (final item in items)
-            ListTile(
-              title: Text(item.title),
-              subtitle:
-                  item.section.isEmpty ? null : Text('شعبة ${item.section}'),
-              onTap: () => Navigator.pop(sheet, (item, false)),
-              trailing: IconButton(
-                  tooltip: 'حذف ${item.title}',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => Navigator.pop(sheet, (item, true))),
-            )
-        ])),
-      ]),
+      isScrollControlled: true,
+      backgroundColor: _cream,
+      constraints: const BoxConstraints(maxWidth: 620),
+      builder: (sheet) => Theme(
+          data: _approvedTheme,
+          child: FractionallySizedBox(
+            heightFactor: .79,
+            child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [
+                      const CircleAvatar(
+                          backgroundColor: Color(0xffe3ede6),
+                          foregroundColor: _dark,
+                          child: Icon(Icons.folder_open_outlined)),
+                      const SizedBox(width: 9),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            const Text('قوائم الصف',
+                                style: TextStyle(
+                                    fontSize: 17, fontWeight: FontWeight.w700)),
+                            Text(
+                                '$grade · ${generalOnly ? 'القوائم العامة' : 'قوائم المواد'}',
+                                style: const TextStyle(
+                                    color: _muted, fontSize: 11)),
+                          ])),
+                      action(
+                          'إضافة قائمة',
+                          () =>
+                              Navigator.pop(sheet, (_ListCommand.create, null)),
+                          background: _accent,
+                          icon: Icons.add),
+                    ]),
+                    const SizedBox(height: 11),
+                    if (items.isEmpty)
+                      const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('لا توجد قوائم في هذه الفئة.')),
+                    Expanded(
+                        child: ListView.separated(
+                      itemCount: items.length,
+                      separatorBuilder: (_, index) => const SizedBox(height: 7),
+                      itemBuilder: (_, index) {
+                        final item = items[index];
+                        final active = item.id == open?.id;
+                        return Material(
+                          color:
+                              active ? const Color(0xffedf4ef) : Colors.white,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                              side: BorderSide(
+                                  color: active
+                                      ? const Color(0xff9db6a5)
+                                      : _line)),
+                          child: ListTile(
+                            leading: Icon(
+                                active
+                                    ? Icons.check_circle_outline
+                                    : Icons.article_outlined,
+                                color: _dark,
+                                size: 20),
+                            title: Text(item.title,
+                                style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w700)),
+                            subtitle: Text(
+                                [
+                                  if (active) 'القائمة الحالية',
+                                  if (item.section.isNotEmpty)
+                                    'شعبة ${item.section}',
+                                  '${ar(item.rows.length)} صفًا'
+                                ].join(' · '),
+                                style: const TextStyle(
+                                    fontSize: 11, color: _muted)),
+                            onTap: () =>
+                                Navigator.pop(sheet, (_ListCommand.open, item)),
+                            trailing:
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              IconButton(
+                                  tooltip: 'فتح ${item.title}',
+                                  icon: const Icon(Icons.chevron_left,
+                                      color: _dark),
+                                  onPressed: () => Navigator.pop(
+                                      sheet, (_ListCommand.open, item))),
+                              IconButton(
+                                  tooltip: 'حذف ${item.title}',
+                                  icon: const Icon(Icons.delete_outline,
+                                      color: Color(0xff9a3324)),
+                                  onPressed: () => Navigator.pop(
+                                      sheet, (_ListCommand.delete, item))),
+                            ]),
+                          ),
+                        );
+                      },
+                    )),
+                  ],
+                )),
+          )),
     );
     if (!mounted || result == null) return;
-    if (result.$2) {
-      await deleteList(result.$1);
-    } else {
-      select(result.$1);
+    switch (result.$1) {
+      case _ListCommand.open:
+        select(result.$2!);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) focusEditor();
+        });
+      case _ListCommand.create:
+        await editList();
+      case _ListCommand.delete:
+        await deleteList(result.$2!);
     }
   }
 

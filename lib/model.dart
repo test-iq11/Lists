@@ -5,6 +5,55 @@ String ar(Object? value) => (value ?? '')
     .replaceAllMapped(RegExp(r'[0-9]'), (m) => '٠١٢٣٤٥٦٧٨٩'[int.parse(m[0]!)]);
 String en(String value) => value.replaceAllMapped(
     RegExp(r'[٠-٩]'), (m) => '٠١٢٣٤٥٦٧٨٩'.indexOf(m[0]!).toString());
+
+enum PaperEdge { top, right, bottom, left }
+
+class PaperMargins {
+  const PaperMargins(
+      {this.top = 0, this.right = 0, this.bottom = 0, this.left = 0});
+
+  static const maxMillimeters = 40.0;
+  final double top, right, bottom, left;
+
+  factory PaperMargins.fromMap(Map? values) {
+    double value(PaperEdge edge) {
+      final number = double.tryParse(en('${values?[edge.name] ?? 0}'));
+      return number == null || !number.isFinite
+          ? 0
+          : number.clamp(0, maxMillimeters);
+    }
+
+    return PaperMargins(
+        top: value(PaperEdge.top),
+        right: value(PaperEdge.right),
+        bottom: value(PaperEdge.bottom),
+        left: value(PaperEdge.left));
+  }
+
+  factory PaperMargins.fromPaper(Map<String, String> values) =>
+      PaperMargins.fromMap({
+        for (final edge in PaperEdge.values)
+          edge.name: values['print-margin-${edge.name}'],
+      });
+
+  double operator [](PaperEdge edge) => switch (edge) {
+        PaperEdge.top => top,
+        PaperEdge.right => right,
+        PaperEdge.bottom => bottom,
+        PaperEdge.left => left,
+      };
+
+  bool get isZero => PaperEdge.values.every((edge) => this[edge] == 0);
+
+  Map<String, double> toJson() =>
+      {for (final edge in PaperEdge.values) edge.name: this[edge]};
+
+  Map<String, String> toPaper() => {
+        for (final edge in PaperEdge.values)
+          'print-margin-${edge.name}': '${this[edge]}'
+      };
+}
+
 const grades = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'];
 const stats = ['المشتركون', 'الممتحنون', 'الناجحون', 'الراسبون', 'المكملون'];
 const palette = {
@@ -201,6 +250,10 @@ class PaperPage {
       field('school').isEmpty ? '................' : field('school');
   String get teacher =>
       field('teacher').isEmpty ? '................' : field('teacher');
+  String get signatureLabel =>
+      (v['signatureRole'] ?? (t.general ? 'advisor' : 'teacher')) == 'advisor'
+          ? 'مرشد الصف'
+          : 'معلم المادة';
   String get principal =>
       field('principal').isEmpty ? '................' : field('principal');
   String get gradeText =>

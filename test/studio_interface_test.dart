@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:exam_lists/approved_studio.dart';
 import 'package:exam_lists/main.dart';
 import 'package:exam_lists/paper_designs.dart';
 import 'package:exam_lists/studio_interface.dart';
@@ -11,9 +12,10 @@ import 'package:sqflite/sqflite.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('app opens the Figma editor and design selection returns to it',
+  testWidgets(
+      'native launch, exam file, list management and column setup use one editor',
       (tester) async {
-    tester.view.physicalSize = const Size(390, 840);
+    tester.view.physicalSize = const Size(390, 890);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -22,18 +24,18 @@ void main() {
     const channel = MethodChannel('com.tekartik.sqflite');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final calls = <String>[];
+    final database = <String, String>{};
     messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call.method);
       switch (call.method) {
         case 'getDatabasesPath':
           return '/tmp/qawaemi-tests';
         case 'openDatabase':
           return {'id': 1, 'recovered': false};
         case 'query':
-          final args = Map<Object?, Object?>.from(call.arguments as Map);
-          final sql = args['sql'] as String;
-          if (sql.toLowerCase().contains('pragma user_version')) {
+          final args = call.arguments as Map;
+          if ((args['sql'] as String)
+              .toLowerCase()
+              .contains('pragma user_version')) {
             return {
               'columns': ['user_version'],
               'rows': [
@@ -41,93 +43,47 @@ void main() {
               ]
             };
           }
-          final key = (args['arguments'] as List?)?.firstOrNull;
           return {
-            'columns': ['v'],
-            'rows': key == 'draft'
-                ? [
-                    [
-                      jsonEncode({
-                        'values': {
-                          'grade': 'الخامس',
-                          'subject': 'الرياضيات',
-                          'count': '29'
-                        }
-                      })
-                    ]
-                  ]
-                : <List<Object>>[],
+            'columns': ['k', 'v'],
+            'rows': [
+              for (final entry in database.entries) [entry.key, entry.value]
+            ],
           };
         case 'insert':
-        case 'update':
+          final args = (call.arguments as Map)['arguments'] as List? ?? [];
+          if (args.length == 2) database[args[0] as String] = args[1] as String;
           return 1;
-        default:
-          return null;
       }
+      return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
     await tester.runAsync(PaperDesignCatalog.load);
     await tester.pumpWidget(const ExamApp());
-    for (var attempt = 0;
-        attempt < 25 && find.byType(ListEditorScreen).evaluate().isEmpty;
-        attempt++) {
+    for (var i = 0;
+        i < 35 && find.byType(ApprovedStudio).evaluate().isEmpty;
+        i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(find.byType(ListEditorScreen), findsOneWidget,
-        reason: 'Calls: $calls, UI: ' +
-            tester
-                .widgetList<Text>(find.byType(Text))
-                .map((widget) => widget.data)
-                .join(', '));
+    expect(find.byType(ApprovedStudio), findsOneWidget);
     expect(find.text('قائمة الرياضيات'), findsOneWidget);
-    expect(find.text('إضافة صف'), findsOneWidget);
-    expect(find.text('إضافة عمود'), findsOneWidget);
-    expect(find.text('تحرير الخلايا'), findsOneWidget);
-    expect(find.byKey(const ValueKey('studio-paper-stage')), findsOneWidget);
-    expect(
-      tester
-          .widget<ColoredBox>(find.byKey(const ValueKey('studio-header')))
-          .color,
-      const Color(0xff14282e),
-    );
-    expect(
-      tester
-          .widget<ColoredBox>(find.byKey(const ValueKey('studio-paper-stage')))
-          .color,
-      const Color(0xffdfe5df),
-    );
-    final screenContext =
-        tester.element(find.byKey(const ValueKey('studio-editor-scroll')));
-    expect(Theme.of(screenContext).scaffoldBackgroundColor,
-        const Color(0xfffef7ff));
-    final addRow = find.widgetWithText(FilledButton, 'إضافة صف');
-    expect(
-      tester.widget<FilledButton>(addRow).style!.backgroundColor!.resolve({}),
-      const Color(0xff6750a4),
-    );
-    expect(find.byType(NavigationBar), findsNothing);
 
     await tester.tap(find.text('التصاميم'));
     await tester.pumpAndSettle();
     expect(find.byType(PaperDesignGallery), findsOneWidget);
-    expect(find.text('تصاميم القوائم'), findsOneWidget);
-    expect(find.text('اختر تصميم الورقة'), findsOneWidget);
-
     for (final width in [390.0, 320.0]) {
-      tester.view.physicalSize = Size(width, 840);
+      tester.view.physicalSize = Size(width, 890);
       await tester.pumpAndSettle();
       final tabs = ['الأنماط', 'الأساليب', 'الترويسة']
           .map((label) => tester.getCenter(find.text(label)))
           .toList();
-      expect(tabs.map((position) => position.dy).toSet(), hasLength(1));
+      expect(tabs.map((at) => at.dy).toSet(), hasLength(1));
       expect(tabs[0].dx, greaterThan(tabs[1].dx));
       expect(tabs[1].dx, greaterThan(tabs[2].dx));
-      expect(tester.takeException(), isNull);
     }
-    tester.view.physicalSize = const Size(390, 840);
+    tester.view.physicalSize = const Size(390, 890);
     await tester.pumpAndSettle();
     await tester.tap(find.text('الترويسة'));
     await tester.pumpAndSettle();
@@ -135,35 +91,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('موجة المحيط'), findsOneWidget);
 
-    await tester.tap(find.text('إضافة صف'));
+    await tester.tap(find.text('ملف الامتحان'));
     await tester.pumpAndSettle();
-    expect(find.text('اختر مكان الصف الجديد'), findsOneWidget);
-    await tester.tap(find.text('في بداية الجدول'));
+    expect(find.text('بيانات المدرسة'), findsOneWidget);
+    expect(find.text('إدارة الامتحانات\nالمدرسية'), findsNothing);
+    await tester.enterText(
+        find.byKey(const ValueKey('exam-school')), 'مدرسة النخيل');
+    final apply = find.text('حفظ وتطبيق');
+    await tester.scrollUntilVisible(apply, 220,
+        scrollable: find
+            .descendant(
+                of: find.byKey(const ValueKey('exam-file-scroll')),
+                matching: find.byType(Scrollable))
+            .first);
+    await tester.tap(apply);
     await tester.pumpAndSettle();
-    expect(find.text('تم إدراج الصف ١'), findsOneWidget);
+    final saved = jsonDecode(database['approved-studio/default']!) as Map;
+    expect((saved['examFile'] as Map)['school'], 'مدرسة النخيل');
+    expect(
+        (saved['lists'] as List)
+            .where((item) => item['school'] == 'مدرسة النخيل'),
+        hasLength(1));
 
-    await tester.pump(const Duration(seconds: 5));
-    final paperScroll = find.byKey(const ValueKey('studio-editor-scroll'));
-    await tester.drag(paperScroll, const Offset(0, -350));
+    await tester.tap(find.text('المحرّر'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('٢'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('٢'));
-    await tester.pumpAndSettle();
-    expect(find.text('صفحة ١ من ٢'), findsOneWidget);
+    final scroll = tester
+        .widget<SingleChildScrollView>(
+            find.byKey(const ValueKey('approved-scroll')))
+        .controller!;
+    expect(scroll.offset, greaterThan(0));
 
-    await tester.drag(paperScroll, const Offset(0, 420));
+    await tester.tap(find.text('القوائم'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('بيانات القائمة'));
+    expect(find.text('القائمة الحالية · ٢٩ صفًا'), findsOneWidget);
+    await tester.tap(find.byTooltip('فتح العلوم'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('بيانات القائمة'));
+    expect(find.text('قائمة العلوم'), findsOneWidget);
+
+    await tester.tap(find.text('إضافة قائمة'));
     await tester.pumpAndSettle();
-    expect(find.byType(StudioDetailsScreen), findsOneWidget);
-    expect(find.text('الشعبة (اختيارية)'), findsOneWidget);
-    await tester.tap(find.byTooltip('العودة إلى المحرّر'));
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'اسم القائمة'), 'تجربة الأعمدة');
+    await tester.enterText(
+        find.byKey(const ValueKey('approved-total-count')), '١٧');
+    final count = find.byKey(const ValueKey('approved-column-count'));
+    await tester.ensureVisible(count);
+    await tester.enterText(count, '٣');
     await tester.pumpAndSettle();
-    expect(find.byType(ListEditorScreen), findsOneWidget);
+    final third = find.byKey(const ValueKey('approved-column-title-2'));
+    await tester.ensureVisible(third);
+    await tester.enterText(third, 'النتيجة النهائية');
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    final after = jsonDecode(database['approved-studio/default']!) as Map;
+    final copy = (after['lists'] as List)
+        .singleWhere((item) => item['title'] == 'تجربة الأعمدة');
+    expect(copy['students'], hasLength(17));
+    expect((copy['customColumns'] as List).map((item) => item['label']),
+        ['ت', 'اسم التلميذ', 'النتيجة النهائية']);
+
+    const files = MethodChannel('exam_lists/files');
+    final exports = <Map<Object?, Object?>>[];
+    messenger.setMockMethodCallHandler(files, (call) async {
+      if (call.method == 'save') {
+        exports.add(Map<Object?, Object?>.from(call.arguments as Map));
+      }
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(files, null));
+    for (final (label, extension, prefix) in [
+      ('حفظ Word', 'docx', 'PK'),
+      ('حفظ PDF', 'pdf', '%PDF')
+    ]) {
+      final button = find.text(label);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      for (var i = 0;
+          i < 160 &&
+              !exports.any((file) => '${file['name']}'.endsWith(extension));
+          i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 35)));
+        await tester.pump(const Duration(milliseconds: 35));
+      }
+      final file = exports
+          .singleWhere((file) => file['name'] == 'تجربة الأعمدة.$extension');
+      expect(
+          latin1.decode(
+              (file['bytes'] as Uint8List).take(prefix.length).toList()),
+          prefix);
+      await tester.pumpAndSettle();
+    }
     expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
   });
 }

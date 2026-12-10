@@ -38,6 +38,7 @@ void main() {
         };
     final draft = <String, dynamic>{
       'selected': 'math',
+      'printSettingsVersion': 2,
       'lists': [
         list('math', 'الرياضيات', 'الخامس', 29, 2),
         list('science', 'العلوم', 'الخامس', 4, 1),
@@ -55,7 +56,6 @@ void main() {
       home: ApprovedStudio(
           draft: draft,
           logo: logo,
-          onWorkspace: () {},
           onSave: (value) async {
             saved = value;
           }),
@@ -63,7 +63,7 @@ void main() {
     await tester.pumpAndSettle();
     final paper = find.byKey(const ValueKey('approved-native-paper'));
     final preview = tester.widget<CustomPaint>(paper);
-    expect(preview.painter, isA<PaperPainter>());
+    expect(preview.painter, isA<PaperPreviewPainter>());
     expect(tester.getSize(paper).width, lessThanOrEqualTo(246));
 
     await tester.tap(find.text('إضافة صف'));

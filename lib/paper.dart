@@ -6,10 +6,51 @@ import 'paper_designs.dart';
 
 const mm = 96 / 25.4;
 const paperFontFamily = 'StudioArabic';
-Size paperSize(Map<String, String> v) {
+Size physicalPaperSize(Map<String, String> v) {
   final a3 = v['size'] == 'A3', land = v['orientation'] == 'landscape';
-  final w = (a3 ? 277 : 190) * mm, h = (a3 ? 400 : 277) * mm;
-  return Size(land ? h : w, land ? w : h);
+  final w = a3 ? 297 : 210, h = a3 ? 420 : 297;
+  return Size((land ? h : w) * mm, (land ? w : h) * mm);
+}
+
+Size paperSize(Map<String, String> v) {
+  final full = physicalPaperSize(v);
+  final margins = PaperMargins.fromPaper(v);
+  return Size(full.width - (margins.left + margins.right) * mm,
+      full.height - (margins.top + margins.bottom) * mm);
+}
+
+class PaperPreviewPainter extends CustomPainter {
+  PaperPreviewPainter(PaperPage page, ui.Image logo, {ui.Image? stamp})
+      : _paper = PaperPainter(page, logo, stamp: stamp),
+        size = physicalPaperSize(page.v),
+        _margins = PaperMargins.fromPaper(page.v);
+
+  final PaperPainter _paper;
+  final PaperMargins _margins;
+  final Size size;
+
+  Offset get _origin => Offset(_margins.left * mm, _margins.top * mm);
+
+  (int, int)? hit(Offset offset, Size actual) => _paper.layout.hit(Offset(
+          offset.dx * size.width / actual.width,
+          offset.dy * size.height / actual.height) -
+      _origin);
+
+  @override
+  void paint(Canvas canvas, Size actual) {
+    canvas.drawRect(Offset.zero & actual, Paint()..color = Colors.white);
+    canvas.save();
+    canvas.scale(actual.width / size.width, actual.height / size.height);
+    canvas.translate(_origin.dx, _origin.dy);
+    final content = _paper.layout.size;
+    canvas.clipRect(Offset.zero & content);
+    _paper.paint(canvas, content);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(PaperPreviewPainter oldDelegate) =>
+      _paper.shouldRepaint(oldDelegate._paper);
 }
 
 const elementNames = {
@@ -472,13 +513,8 @@ class PaperPainter extends CustomPainter {
         final tone = design?.signatures[entry.$1];
         if (tone != null)
           fill(canvas, layout.elementRect(entry.$2).deflate(.6), tone.fill);
-        final label = entry.$2 == 'teacher'
-            ? ((v['signatureRole'] ??
-                        (page.t.general ? 'advisor' : 'teacher')) ==
-                    'advisor'
-                ? 'مرشد الصف'
-                : 'معلم المادة')
-            : 'مدير المدرسة';
+        final label =
+            entry.$2 == 'teacher' ? page.signatureLabel : 'مدير المدرسة';
         final value = entry.$2 == 'teacher' ? page.teacher : page.principal;
         element(entry.$2, '$label / $value', font: ff, color: tone?.ink);
       }
@@ -559,8 +595,9 @@ class _FullPaperPreviewState extends State<FullPaperPreview> {
           onPageChanged: (i) => setState(() => index = i),
           itemBuilder: (_, i) => LayoutBuilder(builder: (_, c) {
                 final q = widget.pages[i],
-                    p = PaperPainter(q, widget.logo, stamp: widget.stamp);
-                final s = p.layout.size;
+                    p = PaperPreviewPainter(q, widget.logo,
+                        stamp: widget.stamp);
+                final s = p.size;
                 final width = c.maxWidth < c.maxHeight * s.width / s.height
                     ? c.maxWidth
                     : c.maxHeight * s.width / s.height;

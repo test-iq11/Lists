@@ -4,9 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
+import 'app_files.dart';
 import 'exports.dart';
 import 'model.dart';
 import 'paper.dart';
@@ -15,6 +15,7 @@ import 'studio_data.dart';
 import 'studio_interface.dart';
 
 part 'approved_studio_forms.dart';
+part 'approved_studio_exam.dart';
 
 const _ink = Color(0xff17282d);
 const _dark = Color(0xff14282e);
@@ -44,7 +45,8 @@ class ApprovedStudio extends StatefulWidget {
     required this.draft,
     required this.logo,
     required this.onSave,
-    required this.onWorkspace,
+    this.onBackup,
+    this.onRestore,
     this.stamp,
   });
 
@@ -52,7 +54,8 @@ class ApprovedStudio extends StatefulWidget {
   final ui.Image logo;
   final ui.Image? stamp;
   final Future<void> Function(Map<String, dynamic>) onSave;
-  final VoidCallback onWorkspace;
+  final Future<bool> Function()? onBackup;
+  final Future<bool> Function()? onRestore;
 
   @override
   State<ApprovedStudio> createState() => _ApprovedStudioState();
@@ -68,11 +71,14 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
   bool table = false;
   late bool generalOnly;
   String? progress;
+  final scroll = ScrollController();
+  final editorAnchor = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     draft = jsonDecode(jsonEncode(widget.draft)) as Map<String, dynamic>;
+    migrateStudioPrintSettings(draft);
     lists = (draft['lists'] as List)
         .cast<Map<String, dynamic>>()
         .map(StudioList.new)
@@ -98,7 +104,24 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
   String get size => draft['size'] == 'A3' ? 'A3' : 'A4';
   String get orientation =>
       draft['orientation'] == 'landscape' ? 'landscape' : 'portrait';
-  int get copies => (draft['copies'] as int? ?? 1).clamp(1, 9);
+  PaperMargins get margins =>
+      PaperMargins.fromMap(draft['printMargins'] as Map?);
+
+  List<PaperPage> pagesFor(StudioList list) =>
+      list.pages(size, orientation, margins: margins);
+
+  void focusEditor() {
+    if (editorAnchor.currentContext case final section?) {
+      Scrollable.ensureVisible(section,
+          duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+    }
+  }
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
 
   Future<void> change(VoidCallback update) async {
     setState(update);
@@ -158,33 +181,62 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
     });
   }
 
-  Future<void> printLists(List<StudioList> items) async {
-    if (items.isEmpty || progress != null) return;
-    setState(() => progress = 'إعداد الطباعة');
+  Future<void> runDocumentJob(
+      String start, String failure, Future<void> Function() job) async {
+    if (progress != null) return;
+    setState(() => progress = start);
     try {
-      final pages = [
-        for (final list in items) ...list.pages(size, orientation)
-      ];
-      final repeated = [for (var i = 0; i < copies; i++) ...pages];
-      final pdf = await makePdf(repeated, widget.logo, (page, total) {
-        if (mounted)
-          setState(() => progress = 'إعداد الورقة ${ar(page)} من ${ar(total)}');
-      }, stamp: widget.stamp);
-      if (!mounted) return;
-      final format = size == 'A3' ? PdfPageFormat.a3 : PdfPageFormat.a4;
-      await Printing.layoutPdf(
-        name: items.length == 1
-            ? '${items.first.title}.pdf'
-            : 'قوائم الصف $grade.pdf',
-        dynamicLayout: false,
-        format: orientation == 'landscape' ? format.landscape : format,
-        onLayout: (_) => pdf,
-      );
+      await job();
     } catch (_) {
-      if (mounted) notify('تعذّر إعداد الطباعة');
+      if (mounted) notify(failure);
     } finally {
       if (mounted) setState(() => progress = null);
     }
+  }
+
+  Future<Uint8List> makeStudioPdf(List<PaperPage> pages) =>
+      makePdf(pages, widget.logo, (page, total) {
+        if (mounted)
+          setState(() => progress = 'إعداد الورقة ${ar(page)} من ${ar(total)}');
+      }, stamp: widget.stamp);
+
+  String documentName(String title, String extension) {
+    final safe = title.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), ' ').trim();
+    return '${safe.isEmpty ? 'قوائمي' : safe}.$extension';
+  }
+
+  Future<void> printLists(List<StudioList> items, {String? title}) async {
+    if (items.isEmpty) return;
+    await runDocumentJob('إعداد الطباعة', 'تعذّر إعداد الطباعة', () async {
+      final pages = studioPrintPages(items, size, orientation, margins);
+      final pdf = await makeStudioPdf(pages);
+      if (!mounted) return;
+      await Printing.layoutPdf(
+        name: documentName(
+            title ??
+                (items.length == 1 ? items.single.title : 'قوائم الصف $grade'),
+            'pdf'),
+        dynamicLayout: false,
+        format: pdfFormat(pages.first.v),
+        onLayout: (_) => pdf,
+      );
+    });
+  }
+
+  Future<void> exportList(StudioList list, {required bool word}) async {
+    await runDocumentJob('إعداد الملف', 'تعذّر حفظ الملف', () async {
+      final pages = pagesFor(list);
+      final bytes = word ? makeDocx(pages) : await makeStudioPdf(pages);
+      if (!mounted) return;
+      final saved = await saveAppFile(
+        documentName(list.title, word ? 'docx' : 'pdf'),
+        word
+            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : 'application/pdf',
+        bytes,
+      );
+      if (mounted && saved) notify('تم حفظ الملف');
+    });
   }
 
   void preview(List<PaperPage> pages) =>
@@ -219,14 +271,14 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
 
   Widget panel(Widget child,
           {EdgeInsetsGeometry padding = const EdgeInsets.all(10)}) =>
-      Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: _line),
+      Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: _line),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: child,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child),
       );
 
   Widget dropdown<T>(String label, T? value, List<DropdownMenuItem<T>> items,
@@ -255,14 +307,8 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
             padding: const EdgeInsets.fromLTRB(9, 6, 9, 4),
             child: Column(children: [
               Row(children: [
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                      color: _accent,
-                      borderRadius: BorderRadius.all(Radius.circular(7))),
-                  child: Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Icon(Icons.list_alt, size: 19, color: _dark)),
-                ),
+                Image.asset('assets/app_icon.png',
+                    width: 35, height: 35, excludeFromSemantics: true),
                 const SizedBox(width: 8),
                 const Expanded(
                     child: Text('قوائمي',
@@ -275,10 +321,10 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
               ]),
               Row(children: [
                 for (final item in <(String, VoidCallback?)>[
-                  ('ملف الامتحان', widget.onWorkspace),
+                  ('ملف الامتحان', openExamFile),
                   ('القوائم', manageLists),
                   ('التصاميم', list == null ? null : () => showDesigns(list)),
-                  ('المحرّر', () {}),
+                  ('المحرّر', focusEditor),
                 ])
                   Expanded(
                     child: TextButton(
@@ -363,6 +409,10 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
             action('معاينة مكبّرة', () => preview(pages)),
             action('طباعة القائمة', () => printLists([list]),
                 background: _dark, icon: Icons.print_outlined),
+            action('حفظ PDF', () => exportList(list, word: false),
+                icon: Icons.picture_as_pdf_outlined),
+            action('حفظ Word', () => exportList(list, word: true),
+                icon: Icons.description_outlined),
           ]),
         ],
       );
@@ -432,8 +482,9 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
 
   Widget compactPaper(StudioList list, PaperPage page) =>
       LayoutBuilder(builder: (context, constraints) {
-        final painter = PaperPainter(page, widget.logo, stamp: widget.stamp);
-        final ratio = painter.layout.size.aspectRatio;
+        final painter =
+            PaperPreviewPainter(page, widget.logo, stamp: widget.stamp);
+        final ratio = painter.size.aspectRatio;
         final width =
             math.min(constraints.maxWidth * .75, ratio > 1 ? 302.0 : 246.0);
         final dimensions = Size(width, width / ratio);
@@ -448,12 +499,7 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
                   label: 'معاينة ورقة الامتحان',
                   child: GestureDetector(
                     onTapUp: (event) {
-                      final at = event.localPosition;
-                      final hit = painter.layout.hit(Offset(
-                          at.dx / width * painter.layout.size.width,
-                          at.dy /
-                              dimensions.height *
-                              painter.layout.size.height));
+                      final hit = painter.hit(event.localPosition, dimensions);
                       if (hit != null) editCell(list, hit.$1, hit.$2);
                     },
                     child: DecoratedBox(
@@ -510,43 +556,67 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
                         }))),
           ]),
           const SizedBox(height: 9),
-          const Text('عدد الأوراق لكل قائمة',
+          const Text('نسخ القائمة الكاملة',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
           const SizedBox(height: 5),
-          Row(children: [
+          Wrap(spacing: 6, runSpacing: 5, children: [
             for (final (count, label) in [
-              (null, 'تلقائي'),
-              (1, 'ورقة'),
-              (2, 'ورقتان'),
-              (3, 'عدد آخر')
+              (1, 'نسخة واحدة'),
+              (2, 'نسختان'),
+              (3, list.copies > 2 ? '${ar(list.copies)} نسخ' : 'عدد آخر')
             ])
-              Expanded(
-                  child: Padding(
-                padding: const EdgeInsetsDirectional.only(end: 3),
-                child: action(label, () => setPageCount(list, count),
-                    background: (count == 3
-                            ? (list.requestedPages ?? 0) >= 3
-                            : list.requestedPages == count)
-                        ? _dark
-                        : null),
-              )),
+              action(label, () => setCopies(list, count),
+                  background:
+                      (count == 3 ? list.copies > 2 : list.copies == count)
+                          ? _dark
+                          : null),
           ]),
-          const SizedBox(height: 9),
-          dropdown(
-              'عدد النسخ المطبوعة',
-              copies,
-              [
-                for (var i = 1; i <= 9; i++)
-                  DropdownMenuItem(value: i, child: Text(ar(i)))
-              ],
-              (value) => change(() => draft['copies'] = value)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 5, children: [
+            action(
+                'بلا هوامش',
+                () => change(() =>
+                    draft['printMargins'] = const PaperMargins().toJson()),
+                background: margins.isZero ? _dark : null),
+            action('ضبط الهوامش', editMargins,
+                icon: Icons.tune, background: margins.isZero ? null : _dark),
+          ]),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('تقسيم القائمة على أوراق',
+                style: TextStyle(fontSize: 12)),
+            subtitle: Text(list.requestedPages == null
+                ? 'تلقائي'
+                : '${ar(list.requestedPages)} ورقة'),
+            children: [
+              const Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text('يوزّع صفوف نسخة واحدة على عدة أوراق.',
+                      style: TextStyle(color: _muted, fontSize: 11))),
+              const SizedBox(height: 5),
+              Wrap(spacing: 6, runSpacing: 5, children: [
+                for (final (count, label) in [
+                  (null, 'تلقائي'),
+                  (1, 'ورقة واحدة'),
+                  (2, 'ورقتان'),
+                  (3, 'عدد آخر')
+                ])
+                  action(label, () => setPageCount(list, count),
+                      background: (count == 3
+                              ? (list.requestedPages ?? 0) >= 3
+                              : list.requestedPages == count)
+                          ? _dark
+                          : null),
+              ]),
+            ],
+          ),
         ],
       ));
 
   @override
   Widget build(BuildContext context) {
     final list = current;
-    final pages = list?.pages(size, orientation);
+    final pages = list == null ? null : pagesFor(list);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
           statusBarColor: _dark,
@@ -564,26 +634,36 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
                       child: Center(
                           child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 620),
-                        child: ListView(
-                            key: const ValueKey('approved-scroll'),
-                            padding: const EdgeInsets.all(8),
-                            children: [
-                              if (list != null) ...[
-                                heading(list, pages!),
-                                const SizedBox(height: 8)
-                              ],
-                              selectors(list),
-                              const SizedBox(height: 8),
-                              if (list != null) ...[
-                                workbench(list, pages!,
-                                    pageIndex.clamp(0, pages.length - 1)),
+                        child: SingleChildScrollView(
+                          key: const ValueKey('approved-scroll'),
+                          controller: scroll,
+                          padding: const EdgeInsets.all(8),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (list != null) ...[
+                                  heading(list, pages!),
+                                  const SizedBox(height: 8)
+                                ],
+                                selectors(list),
                                 const SizedBox(height: 8),
-                                printSettings(list),
-                              ] else
-                                panel(Text(generalOnly
-                                    ? 'لا توجد قوائم عامة لهذا الصف.'
-                                    : 'لا توجد قوائم مواد لهذا الصف.')),
-                            ]),
+                                KeyedSubtree(
+                                    key: editorAnchor,
+                                    child: list != null
+                                        ? workbench(
+                                            list,
+                                            pages!,
+                                            pageIndex.clamp(
+                                                0, pages.length - 1))
+                                        : panel(Text(generalOnly
+                                            ? 'لا توجد قوائم عامة لهذا الصف.'
+                                            : 'لا توجد قوائم مواد لهذا الصف.'))),
+                                if (list != null) ...[
+                                  const SizedBox(height: 8),
+                                  printSettings(list)
+                                ],
+                              ]),
+                        ),
                       )))),
             ]),
             if (progress case final message?)
