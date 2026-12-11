@@ -260,8 +260,8 @@ class _WorkspaceState extends State<_Workspace> {
       originalTemplates: _originals,
       stamp: _stamp,
       onSave: (draft) async {
-        if (_draftKey == key) _draft = draft;
         await _store.write(key, draft);
+        if (_draftKey == key) _draft = draft;
       },
       onBackup: _backup,
       onRestore: _restore,

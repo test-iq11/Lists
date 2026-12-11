@@ -175,20 +175,24 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
     setState(update);
     if (current case final list?) rememberedLists[scope] = list.id;
     try {
-      await widget.onSave({
-        ...draft,
-        'grade': grade,
-        'listType': generalOnly ? 'general' : 'subject',
-        'rememberedLists': Map.of(rememberedLists),
-        'selected': current?.id,
-        'lists': lists.map((list) => list.data).toList(),
-      });
+      await saveDraft();
       return true;
     } catch (_) {
       if (mounted) notify('تعذّر حفظ التغييرات على الجهاز');
       return false;
     }
   }
+
+  Future<void> saveDraft(
+          {Map<StudioList, StudioList> replacements = const {}}) =>
+      widget.onSave({
+        ...draft,
+        'grade': grade,
+        'listType': generalOnly ? 'general' : 'subject',
+        'rememberedLists': Map.of(rememberedLists),
+        'selected': current?.id,
+        'lists': [for (final list in lists) (replacements[list] ?? list).data],
+      });
 
   void switchScope({String? newGrade, bool? general}) => change(() {
         if (current case final list?) rememberedLists[scope] = list.id;

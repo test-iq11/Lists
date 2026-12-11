@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
+import 'model.dart';
+
 class ExcelRosterRow {
   const ExcelRosterRow(this.number, this.cells);
   final int number;
@@ -62,6 +64,42 @@ bool _isCodeHeader(String value) => const {
       'id',
     }.contains(_heading(value));
 
+bool _isGradeHeader(String value) => const {
+      'الصف',
+      'صف',
+      'الصف الدراسي',
+      'الصف الحالي',
+      'الصف الدراسي الحالي',
+      'صف الطالب',
+      'الصف والشعبه',
+      'grade',
+      'grade level',
+      'class',
+      'class level',
+      'school grade',
+    }.contains(_heading(value));
+
+String excelGradeKey(String value) {
+  final heading = _heading(en(value).replaceAllMapped(
+      RegExp(r'[۰-۹]'), (match) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(match[0]!).toString()));
+  final grade = heading.replaceFirst(RegExp(r'^(?:الصف|صف|grade|class) '), '');
+  final primary = grade
+      .replaceFirst(RegExp(r' (?:(?:ال)?ابتدائي(?:ه)?|primary|grade)$'), '')
+      .replaceFirst(RegExp(r'^ال'), '')
+      .replaceFirst(RegExp(r'(?<=\d)(?:st|nd|rd|th)$'), '');
+  final rank = int.tryParse(primary) ??
+      switch (primary) {
+        'اول' || 'اولى' || 'first' => 1,
+        'ثاني' || 'ثانيه' || 'second' => 2,
+        'ثالث' || 'ثالثه' || 'third' => 3,
+        'رابع' || 'رابعه' || 'fourth' => 4,
+        'خامس' || 'خامسه' || 'fifth' => 5,
+        'سادس' || 'سادسه' || 'sixth' => 6,
+        _ => 0,
+      };
+  return rank >= 1 && rank <= grades.length ? grades[rank - 1] : grade;
+}
+
 final _letters = RegExp(r'\p{L}', unicode: true);
 
 class ExcelRosterSheet {
@@ -72,7 +110,7 @@ class ExcelRosterSheet {
   List<int> get columns =>
       rows.expand((row) => row.cells.keys).toSet().toList()..sort();
 
-  ({int name, int? code, int start}) suggestedMapping() {
+  ({int name, int? code, int? grade, int start}) suggestedMapping() {
     for (final row in rows.take(30)) {
       final name = row.cells.entries
           .where((cell) => _isNameHeader(cell.value))
@@ -81,7 +119,16 @@ class ExcelRosterSheet {
         final code = row.cells.entries
             .where((cell) => _isCodeHeader(cell.value))
             .firstOrNull;
-        return (name: name.key, code: code?.key, start: row.number + 1);
+        final grade = row.cells.entries
+            .where(
+                (cell) => cell.key != code?.key && _isGradeHeader(cell.value))
+            .firstOrNull;
+        return (
+          name: name.key,
+          code: code?.key,
+          grade: grade?.key,
+          start: row.number + 1
+        );
       }
     }
     final scores = <int, int>{};
@@ -95,22 +142,27 @@ class ExcelRosterSheet {
         columns.first,
         (best, column) =>
             (scores[column] ?? 0) > (scores[best] ?? 0) ? column : best);
-    return (name: name, code: null, start: rows.first.number);
+    return (name: name, code: null, grade: null, start: rows.first.number);
   }
 
-  List<StudentName> names(
+  Map<String, ({String label, List<StudentName> students})> namesByGrade(
       {required int nameColumn,
       required int? codeColumn,
+      required int? gradeColumn,
       required int firstRow}) {
-    final names = <StudentName>[];
+    final groups = <String, ({String label, List<StudentName> students})>{};
     for (final row in rows) {
       if (row.number < firstRow) continue;
       final name = row.cells[nameColumn];
-      if (name != null && _letters.hasMatch(name) && !_isNameHeader(name)) {
-        names.add((name: name, code: row.cells[codeColumn] ?? ''));
-      }
+      if (name == null || !_letters.hasMatch(name) || _isNameHeader(name))
+        continue;
+      final grade = row.cells[gradeColumn] ?? '';
+      final key = excelGradeKey(grade);
+      final group = groups.putIfAbsent(
+          key, () => (label: grades.contains(key) ? key : grade, students: []));
+      group.students.add((name: name, code: row.cells[codeColumn] ?? ''));
     }
-    return names;
+    return groups;
   }
 }
 
