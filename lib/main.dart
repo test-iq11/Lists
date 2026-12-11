@@ -190,7 +190,7 @@ class _WorkspaceState extends State<_Workspace> {
       ..[_draftKey] = _draft;
     final legacy = data['draft'] as Map? ?? {};
     final bytes = utf8.encode(jsonEncode({
-      'version': 16,
+      'version': 17,
       'database': data,
       'approvedStudio': _draft,
       'workspace': data['workspace'] ?? {},
@@ -257,6 +257,7 @@ class _WorkspaceState extends State<_Workspace> {
       key: ValueKey(_revision),
       draft: draft,
       logo: _logo!,
+      originalTemplates: _originals,
       stamp: _stamp,
       onSave: (draft) async {
         if (_draftKey == key) _draft = draft;

@@ -4,7 +4,7 @@ import 'model.dart';
 
 const _mathId = 'الخامس|الرياضيات';
 
-String _studioId(Template template) => template.id == _mathId
+String studioTemplateId(Template template) => template.id == _mathId
     ? 'github-fifth-math'
     : 'template-' + Uri.encodeComponent(template.id);
 
@@ -93,7 +93,7 @@ Map<String, dynamic> makeApprovedStudioDraft({
 
     final style = paperDesignId(values, template);
     lists.add({
-      'id': _studioId(template),
+      'id': studioTemplateId(template),
       'title': template.subject,
       'grade': template.grade + ' الابتدائي',
       'section': paperValues['section'] ?? '',
@@ -140,7 +140,7 @@ Map<String, dynamic> makeApprovedStudioDraft({
     });
   }
   return {
-    'selected': _studioId(current),
+    'selected': studioTemplateId(current),
     'size': values['size'] ?? 'A4',
     'orientation': values['orientation'] ?? 'portrait',
     'copies': int.tryParse(en(values['printCopies'] ?? '1')) ?? 1,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:exam_lists/approved_studio.dart';
+import 'package:exam_lists/model.dart';
 import 'package:exam_lists/paper.dart';
 import 'package:exam_lists/studio_data.dart';
 import 'package:flutter/material.dart';
@@ -46,6 +47,19 @@ void main() {
         list('sixth', 'اللغة العربية', 'السادس', 4, 1),
       ],
     };
+    final missingTemplate = Template({
+      'g': 'السادس',
+      'm': 'العلوم',
+      'sourceG': 'السادس',
+      'sourceM': 'العلوم',
+      'cols': 2,
+      'h': 1,
+      'sourceRows': 3,
+      'cells': [
+        {'label': 'ت', 'dir': '', 'x': 0, 'y': 0, 'span': 1, 'rs': 1},
+        {'label': 'اسم التلميذ', 'dir': '', 'x': 1, 'y': 0, 'span': 1, 'rs': 1},
+      ],
+    });
     var saved = draft;
     StudioList stored(String id) => StudioList((saved['lists'] as List)
         .cast<Map<String, dynamic>>()
@@ -56,6 +70,7 @@ void main() {
       home: ApprovedStudio(
           draft: draft,
           logo: logo,
+          originalTemplates: [missingTemplate],
           onSave: (value) async {
             saved = value;
           }),
@@ -153,16 +168,43 @@ void main() {
     await tester.tap(find.text('قوائم المواد'));
     await tester.pumpAndSettle();
     expect(find.text('قائمة اللغة العربية'), findsOneWidget);
+    await tester.tap(find.text('القوائم'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('حذف اللغة العربية'), findsNothing);
+    await tester.tap(find.byTooltip('فتح اللغة العربية'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('إعدادات القائمة'));
     await tester.tap(find.text('إعدادات القائمة'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('حذف القائمة'));
+    await tester.tap(find.text('نقل إلى المحذوفات'));
     await tester.pumpAndSettle();
-    expect(find.text('حذف القائمة؟'), findsOneWidget);
-    await tester.tap(find.text('حذف'));
+    expect(find.text('نقل القائمة إلى المحذوفات؟'), findsOneWidget);
+    await tester.tap(find.text('نقل القائمة'));
     await tester.pumpAndSettle();
     expect(find.text('لا توجد قوائم مواد لهذا الصف.'), findsOneWidget);
     expect((saved['lists'] as List).map((list) => list['id']),
         isNot(contains('sixth')));
+    expect((saved['trash'] as List).single['list']['id'], 'sixth');
+
+    await tester.tap(find.text('القوائم'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المحذوفات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('استعادة'));
+    await tester.pumpAndSettle();
+    expect(find.text('قائمة اللغة العربية'), findsOneWidget);
+    expect((saved['trash'] as List), isEmpty);
+    expect(stored('sixth').rows, hasLength(4));
+
+    await tester.tap(find.text('القوائم'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المحذوفات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إرجاع القوالب الأصلية الناقصة'));
+    await tester.pumpAndSettle();
+    expect(stored(studioTemplateId(missingTemplate)).rows, hasLength(3));
+    expect(stored('sixth').rows, hasLength(4));
     expect(tester.takeException(), isNull);
   });
 }

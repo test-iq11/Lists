@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
@@ -11,14 +13,18 @@ import 'exports.dart';
 import 'model.dart';
 import 'paper.dart';
 import 'paper_designs.dart';
+import 'roster_excel.dart';
+import 'roster_import.dart';
 import 'studio_data.dart';
 import 'studio_interface.dart';
+import 'studio_trash.dart';
 
 part 'approved_studio_forms.dart';
 part 'approved_studio_exam.dart';
 part 'approved_studio_components.dart';
 part 'approved_studio_editor.dart';
 part 'approved_studio_columns.dart';
+part 'approved_studio_roster.dart';
 
 const _ink = Color(0xff17282d);
 const _dark = Color(0xff14282e);
@@ -88,6 +94,7 @@ class ApprovedStudio extends StatefulWidget {
     this.onBackup,
     this.onRestore,
     this.stamp,
+    this.originalTemplates = const [],
   });
 
   final Map<String, dynamic> draft;
@@ -96,6 +103,7 @@ class ApprovedStudio extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic>) onSave;
   final Future<bool> Function()? onBackup;
   final Future<bool> Function()? onRestore;
+  final List<Template> originalTemplates;
 
   @override
   State<ApprovedStudio> createState() => _ApprovedStudioState();
@@ -163,7 +171,7 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
     super.dispose();
   }
 
-  Future<void> change(VoidCallback update) async {
+  Future<bool> change(VoidCallback update) async {
     setState(update);
     if (current case final list?) rememberedLists[scope] = list.id;
     try {
@@ -175,8 +183,10 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
         'selected': current?.id,
         'lists': lists.map((list) => list.data).toList(),
       });
+      return true;
     } catch (_) {
       if (mounted) notify('تعذّر حفظ التغييرات على الجهاز');
+      return false;
     }
   }
 
@@ -195,10 +205,10 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
         pageIndex = 0;
       });
 
-  void notify(String message) {
+  void notify(String message, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: Text(message), action: action));
   }
 
   Future<void> showDesigns(StudioList list) async {
@@ -418,6 +428,9 @@ class _ApprovedStudioState extends State<ApprovedStudio> {
       }, key: const ValueKey('approved-list')),
       const SizedBox(height: 7),
       Wrap(spacing: 5, runSpacing: 5, children: [
+        if (list != null)
+          action('استيراد Excel', () => importNames(list),
+              icon: Icons.upload_file_outlined),
         action('معلمو مواد الصف', assignTeachers, icon: Icons.person_outline),
         action('مرشد الصف', assignAdvisor, icon: Icons.badge_outlined),
         action('طباعة جميع قوائم الصف',

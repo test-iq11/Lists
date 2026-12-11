@@ -6,7 +6,7 @@ class _ColumnTitle {
   final Map<String, dynamic> settings;
 }
 
-enum _ListCommand { open, create, delete }
+enum _ListCommand { open, create, trash }
 
 extension ApprovedStudioForms on _ApprovedStudioState {
   Future<T?> studioDialog<T>({required WidgetBuilder builder}) =>
@@ -661,9 +661,9 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                       TextButton(
                         onPressed: () {
                           Navigator.pop(dialog);
-                          deleteList(list);
+                          moveToTrash(list);
                         },
-                        child: const Text('حذف القائمة',
+                        child: const Text('نقل إلى المحذوفات',
                             style: TextStyle(color: Color(0xff9a3324))),
                       ),
                     TextButton(
@@ -881,7 +881,16 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                           background: _accent,
                           icon: Icons.add),
                     ]),
-                    const SizedBox(height: 11),
+                    const SizedBox(height: 8),
+                    Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: action(
+                          'المحذوفات',
+                          () =>
+                              Navigator.pop(sheet, (_ListCommand.trash, null)),
+                          icon: Icons.restore,
+                        )),
+                    const SizedBox(height: 8),
                     if (items.isEmpty)
                       const Padding(
                           padding: EdgeInsets.all(12),
@@ -923,21 +932,13 @@ extension ApprovedStudioForms on _ApprovedStudioState {
                                     fontSize: 11, color: _muted)),
                             onTap: () =>
                                 Navigator.pop(sheet, (_ListCommand.open, item)),
-                            trailing:
-                                Row(mainAxisSize: MainAxisSize.min, children: [
-                              IconButton(
-                                  tooltip: 'فتح ${item.title}',
-                                  icon: const Icon(Icons.chevron_left,
-                                      color: _dark),
-                                  onPressed: () => Navigator.pop(
-                                      sheet, (_ListCommand.open, item))),
-                              IconButton(
-                                  tooltip: 'حذف ${item.title}',
-                                  icon: const Icon(Icons.delete_outline,
-                                      color: Color(0xff9a3324)),
-                                  onPressed: () => Navigator.pop(
-                                      sheet, (_ListCommand.delete, item))),
-                            ]),
+                            trailing: IconButton(
+                              tooltip: 'فتح ' + item.title,
+                              icon:
+                                  const Icon(Icons.chevron_left, color: _dark),
+                              onPressed: () => Navigator.pop(
+                                  sheet, (_ListCommand.open, item)),
+                            ),
                           ),
                         );
                       },
@@ -955,31 +956,136 @@ extension ApprovedStudioForms on _ApprovedStudioState {
         });
       case _ListCommand.create:
         await editList();
-      case _ListCommand.delete:
-        await deleteList(result.$2!);
+      case _ListCommand.trash:
+        await showTrash();
     }
   }
 
-  Future<void> deleteList(StudioList list) async {
+  StudioTrash get trash => StudioTrash(draft, lists);
+
+  Future<void> moveToTrash(StudioList list) async {
     final confirmed = await studioDialog<bool>(
-        builder: (dialog) => _StudioDialog(
-              title: const Text('حذف القائمة؟'),
-              content: Text(
-                  'سيُحذف «${list.title}» من قوائم الصف ${list.grade} مع بياناته.'),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(dialog, false),
-                    child: const Text('إلغاء')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(dialog, true),
-                    child: const Text('حذف')),
-              ],
-            ));
-    if (!mounted || confirmed != true) return;
-    await change(() {
-      lists.remove(list);
+      builder: (dialog) => _StudioDialog(
+        title: const Text('نقل القائمة إلى المحذوفات؟'),
+        content: Text(
+            'يمكنك استعادة «' + list.title + '» مع بياناتها من المحذوفات.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('نقل القائمة')),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || !lists.contains(list)) return;
+    final saved = await change(() {
+      trash.move(list);
+      rememberedLists.removeWhere((_, id) => id == list.id);
       if (selected == list.id) selected = null;
       pageIndex = 0;
     });
+    if (mounted && saved)
+      notify('نُقلت القائمة إلى المحذوفات',
+          action: SnackBarAction(
+            label: 'تراجع',
+            onPressed: () => restoreList(list.id),
+          ));
+  }
+
+  Future<void> restoreList(String id) async {
+    var restored = false;
+    final saved = await change(() => restored = trash.restore(id));
+    if (mounted && restored && saved) notify('استُعيدت القائمة مع بياناتها');
+  }
+
+  Future<void> showTrash() async {
+    final entries = trash.items.toList();
+    final missing = trash.missingOriginals(widget.originalTemplates);
+    final result = await studioDialog<({String? id, bool originals})>(
+      builder: (dialog) => _StudioDialog(
+        title: const Text('المحذوفات'),
+        content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (entries.isEmpty) const Text('لا توجد قوائم في المحذوفات.'),
+              for (final entry in entries)
+                Builder(builder: (_) {
+                  final item = entry.list;
+                  return _EditorCard(children: [
+                    Row(children: [
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(item.title,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                            Text('الصف ' + item.grade,
+                                style: const TextStyle(
+                                    color: _muted, fontSize: 11)),
+                          ])),
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.pop(
+                            dialog, (id: item.id, originals: false)),
+                        icon: const Icon(Icons.restore, size: 17),
+                        label: const Text('استعادة'),
+                      ),
+                    ]),
+                  ]);
+                }),
+              if (missing.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                const Text(
+                    'يمكن إرجاع القوالب الأصلية الناقصة بأعمدتها وصفوفها الفارغة.',
+                    style: TextStyle(fontSize: 12)),
+                OutlinedButton(
+                  onPressed: () =>
+                      Navigator.pop(dialog, (id: null, originals: true)),
+                  child: const Text('إرجاع القوالب الأصلية الناقصة'),
+                ),
+              ],
+            ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('إغلاق'))
+        ],
+      ),
+    );
+    if (!mounted || result == null) return;
+    if (result.originals) {
+      await restoreOriginalTemplates(missing);
+    } else if (result.id case final id?) {
+      await restoreList(id);
+    }
+  }
+
+  Future<void> restoreOriginalTemplates(List<Template> missing) async {
+    if (missing.isEmpty) return;
+    final exam = draft['examFile'] as Map? ?? {};
+    final restored = makeApprovedStudioDraft(
+      templates: missing,
+      values: defaults()
+        ..addAll(exam.map((key, value) => MapEntry('$key', '$value'))),
+      edits: {},
+      rosters: {},
+      hasSavedDraft: false,
+    );
+    final saved = await change(() {
+      for (final data
+          in (restored['lists'] as List).cast<Map<String, dynamic>>()) {
+        final item = StudioList(data);
+        data['teacher'] = teacherFor(item.grade, item.title);
+        if (item.isPrimary && hasAdvisor(item.grade))
+          data['advisor'] = advisorFor(item.grade);
+        final tail = lists.lastIndexWhere((list) => list.grade == item.grade);
+        lists.insert(tail == -1 ? lists.length : tail + 1, item);
+      }
+    });
+    if (mounted && saved)
+      notify('استُعيد ' + ar(missing.length) + ' قالبًا أصليًا');
   }
 }
