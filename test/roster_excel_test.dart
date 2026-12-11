@@ -12,7 +12,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Uint8List _workbook({bool withGrades = false}) {
+Uint8List _workbook(
+    {bool withGrades = false,
+    bool withGender = false,
+    bool withUnspecified = false}) {
   final parts = {
     '_rels/.rels':
         '<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
@@ -26,12 +29,16 @@ Uint8List _workbook({bool withGrades = false}) {
         '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="0000"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>',
     'xl/worksheets/data.xml': '<worksheet><sheetData><row r="2"><c r="A2" t="inlineStr"><is><t>قائمة الفصل</t></is></c></row>'
         '<row r="4"><c r="C4" t="s"><v>0</v></c><c r="D4" t="s"><v>1</v></c>'
-        '${withGrades ? '<c r="F4" t="inlineStr"><is><t>الصف الدراسي</t></is></c><c r="H4" t="inlineStr"><is><t>الشعبة</t></is></c>' : ''}</row>'
+        '${withGrades ? '<c r="F4" t="inlineStr"><is><t>الصف الدراسي</t></is></c><c r="H4" t="inlineStr"><is><t>الشعبة</t></is></c>' : ''}'
+        '${withGender ? '<c r="I4" t="inlineStr"><is><t>الجنس</t></is></c>' : ''}</row>'
         '<row r="5"><c r="C5" s="1"><v>7</v></c><c r="D5" t="s"><v>2</v></c>'
-        '${withGrades ? '<c r="F5" t="inlineStr"><is><t>الصف الخامس الابتدائي</t></is></c>' : ''}</row>'
+        '${withGrades ? '<c r="F5" t="inlineStr"><is><t>الصف الخامس الابتدائي</t></is></c>' : ''}'
+        '${withGender ? '<c r="I5"><v>2</v></c>' : ''}</row>'
         '<row r="8"><c r="C8" t="inlineStr"><is><t>0008</t></is></c><c r="D8" t="inlineStr"><is><t>سارة علي</t></is></c>'
-        '${withGrades ? '<c r="F8"><v>4</v></c><c r="H8" t="inlineStr"><is><t>ب</t></is></c>' : ''}</row>'
+        '${withGrades ? '<c r="F8"><v>4</v></c><c r="H8" t="inlineStr"><is><t>ب</t></is></c>' : ''}'
+        '${withGender ? '<c r="I8"><v>1</v></c>' : ''}</row>'
         '${withGrades ? '<row r="9"><c r="D9" t="inlineStr"><is><t>ليلى يوسف</t></is></c><c r="F9" t="inlineStr"><is><t>۵</t></is></c></row><row r="10"><c r="D10" t="inlineStr"><is><t>اسم بلا صف</t></is></c></row>' : ''}'
+        '${withUnspecified ? '<row r="11"><c r="D11" t="inlineStr"><is><t>نور خليل</t></is></c></row>' : ''}'
         '</sheetData></worksheet>',
     'xl/worksheets/other.xml':
         '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>الاسم</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>مريم حسن</t></is></c></row></sheetData></worksheet>',
@@ -44,9 +51,10 @@ Uint8List _workbook({bool withGrades = false}) {
 }
 
 class _ExcelPicker extends FilePicker {
-  _ExcelPicker({this.withGrades = false});
+  _ExcelPicker({this.withGrades = false, this.withUnspecified = false});
 
   final bool withGrades;
+  final bool withUnspecified;
 
   @override
   Future<FilePickerResult?> pickFiles({
@@ -65,11 +73,16 @@ class _ExcelPicker extends FilePicker {
   }) async {
     expect(allowedExtensions, ['xlsx']);
     expect(withData, isTrue);
-    final bytes = _workbook(withGrades: withGrades);
+    final bytes =
+        _workbook(withGrades: withGrades, withUnspecified: withUnspecified);
     return FilePickerResult(
         [PlatformFile(name: 'الطلبة.xlsx', size: bytes.length, bytes: bytes)]);
   }
 }
+
+StudentName _student(String name,
+        [String code = '', String gender = '', int row = 0]) =>
+    (name: name, code: code, gender: gender, row: row);
 
 StudioList _list(String id, List<Map<String, dynamic>> students,
         {String grade = 'الخامس الابتدائي', String? title}) =>
@@ -120,7 +133,7 @@ void main() {
         ['الشعبة الأولى', 'الشعبة الثانية']);
     expect(sheets.first.columns, [0, 2, 3]);
     expect(sheets.first.suggestedMapping(),
-        (name: 3, code: 2, grade: null, start: 5));
+        (name: 3, code: 2, grade: null, gender: null, start: 5));
     expect(
         sheets.first
             .namesByGrade(
@@ -130,11 +143,11 @@ void main() {
                 firstRow: 5)['']!
             .students,
         [
-          (name: 'أحمد سالم', code: '0007'),
-          (name: 'سارة علي', code: '0008'),
+          _student('أحمد سالم', '0007', '', 5),
+          _student('سارة علي', '0008', '', 8),
         ]);
     expect(sheets.last.suggestedMapping(),
-        (name: 0, code: null, grade: null, start: 2));
+        (name: 0, code: null, grade: null, gender: null, start: 2));
     expect(
         sheets.last
             .namesByGrade(
@@ -151,7 +164,8 @@ void main() {
   test('detects the grade column and groups written and numeric grade values',
       () {
     final sheet = readExcelRoster(_workbook(withGrades: true)).first;
-    expect(sheet.suggestedMapping(), (name: 3, code: 2, grade: 5, start: 5));
+    expect(sheet.suggestedMapping(),
+        (name: 3, code: 2, grade: 5, gender: null, start: 5));
     final groups = sheet.namesByGrade(
         nameColumn: 3, codeColumn: 2, gradeColumn: 5, firstRow: 5);
     expect(groups['الخامس']!.students.map((student) => student.name),
@@ -159,6 +173,56 @@ void main() {
     expect(groups['الرابع']!.students.single.name, 'سارة علي');
     expect(groups['']!.students.single.name, 'اسم بلا صف');
     expect(excelGradeKey('الصف الرابع المتوسط'), 'الرابع المتوسط');
+  });
+
+  test('detects explicit gender and lets the user define numeric codes', () {
+    final sheet = readExcelRoster(_workbook(withGender: true)).first;
+    expect(sheet.suggestedMapping().gender, 8);
+    final students = sheet
+        .namesByGrade(
+            nameColumn: 3,
+            codeColumn: 2,
+            gradeColumn: null,
+            genderColumn: 8,
+            firstRow: 5)['']!
+        .students;
+    expect(students.map((student) => student.gender), ['2', '1']);
+    expect(excelGender('١'), RosterGender.unspecified);
+    expect(excelGender('أنثى'), RosterGender.female);
+    expect(excelGender('M'), RosterGender.male);
+    final genders = {
+      for (final student in students)
+        student: excelGender(
+            student.gender, {'1': RosterGender.male, '2': RosterGender.female}),
+    };
+    expect(sortRosterNames(students, genders).map((student) => student.name),
+        ['سارة علي', 'أحمد سالم']);
+  });
+
+  test('sorts Arabic names alphabetically within each suggested group', () {
+    final students = [
+      _student('محمد جاسم'),
+      _student('سَارة بدر'),
+      _student('نور هاشم'),
+      _student('أحمد عباس'),
+      _student('آلاء كريم'),
+      _student('إبراهيم علي'),
+    ];
+    final genders = {
+      for (final student in students)
+        student: suggestRosterGender(student.name),
+    };
+    expect(genders[_student('نور هاشم')], RosterGender.unspecified);
+    final list = _list('الرياضيات', [{}]);
+    RosterImport(list, students, genders: genders).apply(list);
+    expect(list.rows.map((row) => row['name']), [
+      'إبراهيم علي',
+      'أحمد عباس',
+      'محمد جاسم',
+      'آلاء كريم',
+      'سَارة بدر',
+      'نور هاشم',
+    ]);
   });
 
   test('import protects populated rows, links known IDs and skips duplicates',
@@ -179,11 +243,11 @@ void main() {
       {},
     ]);
     final roster = RosterImport(list, [
-      (name: 'اسم مكرر', code: '0001'),
-      (name: 'أحمد سالم', code: '0007'),
-      (name: 'أحمد سالم', code: '0007'),
-      (name: 'سارة علي', code: '0008'),
-      (name: 'مريم حسن', code: ''),
+      _student('اسم مكرر', '0001'),
+      _student('سارة علي', '0008'),
+      _student('أحمد سالم', '0007'),
+      _student('أحمد سالم', '0007'),
+      _student('مريم حسن'),
     ]);
     expect(roster.skipped, 2);
     expect(roster.canImport, isTrue);
@@ -198,8 +262,7 @@ void main() {
     expect(list.rows[1], {
       'values': {'score': '91'}
     });
-    expect(
-        RosterImport(list, [(name: 'مريم حسن', code: '')]).canImport, isFalse);
+    expect(RosterImport(list, [_student('مريم حسن')]).canImport, isFalse);
   });
 
   test('trash restores the original data and order after a reload', () {
@@ -229,9 +292,10 @@ void main() {
   });
 
   testWidgets(
-      'user previews a picked workbook before importing to the current list',
+      'user reviews a shared name before importing a workbook without a gender column',
       (tester) async {
-    final logo = await _setUpPreview(tester, _ExcelPicker());
+    final logo =
+        await _setUpPreview(tester, _ExcelPicker(withUnspecified: true));
 
     final current = _list('الرياضيات', [{}]);
     final other = _list('اللغة العربية', [
@@ -257,6 +321,18 @@ void main() {
     expect(find.text('أحمد سالم'), findsOneWidget);
     expect(find.text('سارة علي'), findsOneWidget);
     expect(saved, isNull);
+    final review = find.text('مراجعة تصنيف الأسماء');
+    await tester.ensureVisible(review);
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(find.text('نور خليل').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('غير محدد'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ذكر'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('اعتماد التصنيف'));
+    await tester.pumpAndSettle();
+    expect(saved, isNull);
     await tester.tap(find.text('استيراد الأسماء'));
     await tester.pumpAndSettle();
     final lists = (saved!['lists'] as List)
@@ -265,6 +341,7 @@ void main() {
         .toList();
     expect(lists.first.rows, [
       {'name': 'أحمد سالم', 'code': '0007'},
+      {'name': 'نور خليل'},
       {'name': 'سارة علي', 'code': '0008'},
     ]);
     expect(lists.last.rows.single['name'], 'طالب في قائمة أخرى');

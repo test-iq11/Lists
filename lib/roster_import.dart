@@ -14,7 +14,8 @@ bool _hasValue(Object? value) =>
     value != null && value.toString().trim().isNotEmpty;
 
 class RosterImport {
-  RosterImport(StudioList list, List<StudentName> incoming) {
+  RosterImport(StudioList list, List<StudentName> incoming,
+      {Map<StudentName, RosterGender> genders = const {}}) {
     final codes = <String>{};
     final unnamedByCode = <String, int>{};
     final names = <String>{};
@@ -40,13 +41,14 @@ class RosterImport {
       }
     }
     final seenInSheet = <String>{};
+    final linkedByCode = <String, int>{};
     for (final student in incoming) {
       final name = _nameKey(student.name);
       final code = _codeKey(student.code);
       if (name.isNotEmpty && code.isNotEmpty) {
         final knownRow = unnamedByCode.remove(code);
         if (knownRow != null) {
-          linkedRows[students.length] = knownRow;
+          linkedByCode[code] = knownRow;
           seenInSheet.add(name);
           students.add(student);
           continue;
@@ -63,6 +65,12 @@ class RosterImport {
       if (code.isEmpty) namesWithoutCode.add(name);
       if (code.isNotEmpty) codes.add(code);
       students.add(student);
+    }
+    students.setAll(0, sortRosterNames(students, genders));
+    for (final (index, student) in students.indexed) {
+      if (linkedByCode[_codeKey(student.code)] case final row?) {
+        linkedRows[index] = row;
+      }
     }
     capacity = linkedRows.length +
         emptyRows.length +

@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
 import 'model.dart';
+import 'roster_given_names.dart';
 
 class ExcelRosterRow {
   const ExcelRosterRow(this.number, this.cells);
@@ -12,7 +13,12 @@ class ExcelRosterRow {
   final Map<int, String> cells;
 }
 
-typedef StudentName = ({String name, String code});
+typedef StudentName = ({String name, String code, String gender, int row});
+
+enum RosterGender { male, female, unspecified }
+
+String _digits(String text) => en(text).replaceAllMapped(
+    RegExp(r'[۰-۹]'), (match) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(match[0]!).toString());
 
 String _heading(String text) => text
     .toLowerCase()
@@ -79,9 +85,90 @@ bool _isGradeHeader(String value) => const {
       'school grade',
     }.contains(_heading(value));
 
+bool _isGenderHeader(String value) => const {
+      'الجنس',
+      'جنس',
+      'جنس الطالب',
+      'جنس التلميذ',
+      'النوع',
+      'النوع الاجتماعي',
+      'ذكر انثى',
+      'gender',
+      'student gender',
+      'sex',
+    }.contains(_heading(value));
+
+String excelGenderCode(String value) {
+  final digits = _digits(value).trim();
+  return RegExp(r'^[+-]?[0-9]+$').hasMatch(digits) ? digits : _heading(digits);
+}
+
+RosterGender excelGender(String value,
+    [Map<String, RosterGender> codes = const {}]) {
+  final code = excelGenderCode(value);
+  return codes[code] ??
+      switch (code) {
+        'ذكر' ||
+        'الذكر' ||
+        'ذكور' ||
+        'الذكور' ||
+        'بنين' ||
+        'ولد' ||
+        'male' ||
+        'm' ||
+        'boy' =>
+          RosterGender.male,
+        'انثى' ||
+        'الانثى' ||
+        'انثي' ||
+        'اناث' ||
+        'الاناث' ||
+        'بنات' ||
+        'بنت' ||
+        'female' ||
+        'f' ||
+        'girl' =>
+          RosterGender.female,
+        _ => RosterGender.unspecified,
+      };
+}
+
+String _alphabeticalName(String name) => _heading(name)
+    .replaceAll('ى', 'ي')
+    .replaceAll('ؤ', 'و')
+    .replaceAll('ئ', 'ي')
+    .replaceAll('ی', 'ي')
+    .replaceAll('ک', 'ك');
+
+RosterGender suggestRosterGender(String name) {
+  final givenName = _alphabeticalName(name).split(' ').first;
+  if (commonMaleGivenNames.contains(givenName)) return RosterGender.male;
+  if (commonFemaleGivenNames.contains(givenName)) return RosterGender.female;
+  return RosterGender.unspecified;
+}
+
+List<StudentName> sortRosterNames(
+    Iterable<StudentName> students, Map<StudentName, RosterGender> genders) {
+  final entries = [
+    for (final (index, student) in students.indexed)
+      (
+        index: index,
+        student: student,
+        gender: (genders[student] ?? excelGender(student.gender)).index,
+        name: _alphabeticalName(student.name),
+      ),
+  ];
+  entries.sort((a, b) {
+    final gender = a.gender.compareTo(b.gender);
+    if (gender != 0) return gender;
+    final name = a.name.compareTo(b.name);
+    return name != 0 ? name : a.index.compareTo(b.index);
+  });
+  return entries.map((entry) => entry.student).toList();
+}
+
 String excelGradeKey(String value) {
-  final heading = _heading(en(value).replaceAllMapped(
-      RegExp(r'[۰-۹]'), (match) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(match[0]!).toString()));
+  final heading = _heading(_digits(value));
   final grade = heading.replaceFirst(RegExp(r'^(?:الصف|صف|grade|class) '), '');
   final primary = grade
       .replaceFirst(RegExp(r' (?:(?:ال)?ابتدائي(?:ه)?|primary|grade)$'), '')
@@ -110,7 +197,8 @@ class ExcelRosterSheet {
   List<int> get columns =>
       rows.expand((row) => row.cells.keys).toSet().toList()..sort();
 
-  ({int name, int? code, int? grade, int start}) suggestedMapping() {
+  ({int name, int? code, int? grade, int? gender, int start})
+      suggestedMapping() {
     for (final row in rows.take(30)) {
       final name = row.cells.entries
           .where((cell) => _isNameHeader(cell.value))
@@ -123,10 +211,14 @@ class ExcelRosterSheet {
             .where(
                 (cell) => cell.key != code?.key && _isGradeHeader(cell.value))
             .firstOrNull;
+        final gender = row.cells.entries
+            .where((cell) => _isGenderHeader(cell.value))
+            .firstOrNull;
         return (
           name: name.key,
           code: code?.key,
           grade: grade?.key,
+          gender: gender?.key,
           start: row.number + 1
         );
       }
@@ -142,13 +234,20 @@ class ExcelRosterSheet {
         columns.first,
         (best, column) =>
             (scores[column] ?? 0) > (scores[best] ?? 0) ? column : best);
-    return (name: name, code: null, grade: null, start: rows.first.number);
+    return (
+      name: name,
+      code: null,
+      grade: null,
+      gender: null,
+      start: rows.first.number
+    );
   }
 
   Map<String, ({String label, List<StudentName> students})> namesByGrade(
       {required int nameColumn,
       required int? codeColumn,
       required int? gradeColumn,
+      int? genderColumn,
       required int firstRow}) {
     final groups = <String, ({String label, List<StudentName> students})>{};
     for (final row in rows) {
@@ -160,7 +259,12 @@ class ExcelRosterSheet {
       final key = excelGradeKey(grade);
       final group = groups.putIfAbsent(
           key, () => (label: grades.contains(key) ? key : grade, students: []));
-      group.students.add((name: name, code: row.cells[codeColumn] ?? ''));
+      group.students.add((
+        name: name,
+        code: row.cells[codeColumn] ?? '',
+        gender: row.cells[genderColumn] ?? '',
+        row: row.number,
+      ));
     }
     return groups;
   }
